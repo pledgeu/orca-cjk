@@ -4,8 +4,7 @@ import { toast } from 'sonner'
 import type { CjkRun, CjkRunSummary, OrcaCjkApi, PriceEntry } from '#shared/orca-cjk'
 import { Button } from '@/components/ui/button'
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
-import { getIntlLocale } from '@/i18n/i18n'
-import { useTranslate } from '@/i18n/use-translate'
+import { useTranslate, useIntlLocale } from '@/i18n/use-translate'
 import { actionError, Choice, Confirm } from './CjkControls'
 import { costText } from './CjkPrices'
 import { Results, type RetryStep } from './CjkResults'
@@ -151,6 +150,7 @@ export function History({
   onLive: () => void
   onNew: () => void
 }): React.JSX.Element {
+  const intlLocale = useIntlLocale()
   const t = useTranslate()
   const { runs, setRuns, detail, setDetail, busy, error, now, act, refresh } = useRunHistory(
     api,
@@ -172,7 +172,7 @@ export function History({
             {t('orcaCjk.history', 'History')}
           </Button>
           <p className="mr-auto text-xs text-muted-foreground">
-            {new Date(detail.startedAt).toLocaleString(getIntlLocale())} · {modes[detail.mode]} ·{' '}
+            {new Date(detail.startedAt).toLocaleString(intlLocale)} · {modes[detail.mode]} ·{' '}
             {statuses[detail.status]}
           </p>
           <RunExport api={api} id={detail.id} />
@@ -260,11 +260,11 @@ export function History({
                 <span className="flex max-w-full items-center gap-2 text-sm font-medium">
                   {r.pinned && <Pin />}
                   <span className="truncate">
-                    {r.preview || new Date(r.createdAt).toLocaleString(getIntlLocale())}
+                    {r.preview || new Date(r.createdAt).toLocaleString(intlLocale)}
                   </span>
                 </span>
                 <span className="text-xs whitespace-normal text-muted-foreground">
-                  {r.preview && `${new Date(r.createdAt).toLocaleString(getIntlLocale())} · `}
+                  {r.preview && `${new Date(r.createdAt).toLocaleString(intlLocale)} · `}
                   {modes[r.mode]} · {statuses[r.status]} ·{' '}
                   {t('orcaCjk.historyStats', '{{members}} authors · {{calls}} attempts', {
                     members: r.memberCount,
@@ -313,7 +313,7 @@ export function History({
           description={t(
             'orcaCjk.deleteRunConfirm',
             'Permanently remove the run from {{date}}, including its responses and events?',
-            { date: new Date(remove.createdAt).toLocaleString(getIntlLocale()) }
+            { date: new Date(remove.createdAt).toLocaleString(intlLocale) }
           )}
           onClose={() => setRemove(undefined)}
           onConfirm={async () => {

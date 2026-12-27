@@ -8,8 +8,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
 import { stripIpcInvokeWrapper } from '@/runtime/errors/ipc-invoke-wrapper'
-import { getIntlLocale } from '@/i18n/i18n'
-import { useTranslate } from '@/i18n/use-translate'
+import { useTranslate, useIntlLocale } from '@/i18n/use-translate'
 import { Confirm } from './CjkControls'
 
 type ConnectionProps = {
@@ -135,6 +134,7 @@ function ConnectedKey({
   onRefresh: () => void
   onRemove: () => void
 }): React.JSX.Element {
+  const intlLocale = useIntlLocale()
   const t = useTranslate()
   return (
     <div className="rounded-lg border px-3 py-2 text-xs">
@@ -159,7 +159,7 @@ function ConnectedKey({
             <ChevronRight className="size-3.5 group-open:rotate-90" />
             {t('orcaCjk.cache', '{{total}} cached models · {{date}}', {
               total: connection.models.length,
-              date: new Date(connection.models[0].seenAt).toLocaleString(getIntlLocale())
+              date: new Date(connection.models[0].seenAt).toLocaleString(intlLocale)
             })}
             {now - connection.models[0].seenAt >= 86_400_000 &&
               t('orcaCjk.stale', 'Over 24 hours old. Refresh to update.')}
