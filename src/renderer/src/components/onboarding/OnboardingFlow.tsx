@@ -8,6 +8,8 @@ import {
   isScreenSubmitShortcut
 } from '@/lib/keyboard/screen-submit-shortcut'
 import { TooltipProvider } from '@/components/ui/tooltip'
+import { Button } from '@/components/ui/button'
+import { canOpenCjk, openCjk } from '@/components/orca-cjk/CjkLauncher'
 import type { OnboardingState } from '../../../../shared/onboarding/onboarding-state-types'
 import { AgentStep } from './AgentStep'
 import { ThemeStep } from './ThemeStep'
@@ -163,6 +165,20 @@ export default function OnboardingFlow({
                   className="h-7 w-auto shrink-0 invert dark:invert-0"
                 />
                 <span>{t('auto.components.onboarding.OnboardingFlow.a249f81538', 'Orca')}</span>
+                {stepIndex === 0 && canOpenCjk() && (
+                  <Button
+                    variant="outline"
+                    size="toolbar"
+                    disabled={Boolean(busyLabel)}
+                    onClick={async () => {
+                      if (await flowDismissOnboarding('button')) {
+                        openCjk()
+                      }
+                    }}
+                  >
+                    {t('orcaCjk.skipOnboarding', 'Skip setup and open Models & Skills')}
+                  </Button>
+                )}
               </div>
               <OnboardingLanguageSwitcher
                 offer={languageOffer}

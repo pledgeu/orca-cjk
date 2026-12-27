@@ -1,6 +1,7 @@
 import { ModalBoundary, OverlayBoundary } from './root-surfaces/app-root-surface-boundaries'
 import { LazyBackgroundService } from './LazyBackgroundService'
 import { OnboardingLanguageLoading } from '../components/onboarding/OnboardingLanguageLoading'
+import { CjkWorkbenchHost } from '@/components/orca-cjk/CjkLauncher'
 import { useLanguageReadiness } from '../i18n/language-readiness'
 import { memo, Suspense } from 'react'
 import { createPortal } from 'react-dom'
@@ -294,6 +295,7 @@ export const AppRootSurfaces = memo(function AppRootSurfaces({
         onboardingVisible={onboardingGate.shouldRender}
       />
       <PluginInstallTrustDialogHost />
+      <CjkWorkbenchHost />
       <WslMoveTypingLockDialog />
       {/* Mount once per session; the internal gate selects pre-telemetry users. */}
       <OverlayBoundary boundaryId="overlay.telemetry-first-launch" resetKey={telemetryOptedIn}>

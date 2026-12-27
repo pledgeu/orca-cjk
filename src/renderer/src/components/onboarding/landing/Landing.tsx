@@ -1,5 +1,14 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
-import { AlertTriangle, ExternalLink, FolderPlus, GitBranchPlus, Star, X } from 'lucide-react'
+import {
+  AlertTriangle,
+  ExternalLink,
+  FolderPlus,
+  GitBranchPlus,
+  Star,
+  Workflow,
+  X
+} from 'lucide-react'
+import { canOpenCjk, openCjk } from '@/components/orca-cjk/CjkLauncher'
 import { cn } from '../../../lib/class-names'
 import { useAppStoreKey } from '@/store/use-app-store-keys'
 import { isGitRepoKind } from '../../../../../shared/repository/repo-kind'
@@ -296,6 +305,12 @@ export default function Landing(): React.JSX.Element {
               <GitBranchPlus className="size-3.5" />
               {createActionLabel}
             </button>
+            {canOpenCjk() && (
+              <button className={LANDING_ACTION_BUTTON_CLASS} onClick={openCjk}>
+                <Workflow className="size-3.5" />
+                {t('orcaCjk.open', 'Open Models & Skills')}
+              </button>
+            )}
           </div>
 
           <LandingShortcutList shortcuts={shortcuts} />
