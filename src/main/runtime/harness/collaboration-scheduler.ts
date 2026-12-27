@@ -1,11 +1,12 @@
 import { setTimeout as delay } from 'node:timers/promises'
 import type { CjkConnection, CjkRequest, CjkRun, CjkStep } from '#shared/orca-cjk'
-import { completeChat, GatewayError, type ChatMessage } from './gateway'
+import { completeChat, GatewayError, type ChatMessage, type NativeTools } from './gateway'
 import type { ChatResult } from './gateway-response'
 
 type Assignment = {
+  native?: NativeTools
   messages: ChatMessage[]
-  receive?: (text: string) => string | Promise<string>
+  receive?: (text: string, result: ChatResult) => string | Promise<string>
   parse?: (text: string) => CjkStep['reviews']
 }
 
@@ -103,7 +104,7 @@ export function createScheduler(
         block(step, 'budget', '已达到本轮请求上限。')
         return
       }
-      const { messages, parse, receive } = assign(step)
+      const { messages, parse, receive, native } = assign(step)
       step.startedAt = Date.now()
       step.status = 'running'
       state.attempted++
@@ -118,6 +119,7 @@ export function createScheduler(
       await publish()
       await waitForKey(step, signal)
       const result = await completeChat(gateways.get(step.keyId)!, step.model, messages, signal, {
+        native,
         stream: config.stream,
         timeoutMs: config.timeoutMs,
         temperature: config.temperature,
@@ -142,8 +144,8 @@ export function createScheduler(
       if (signal.aborted) {
         return
       }
-      if (receive && result.text) {
-        result.text = result.error ? undefined : await receive(result.text)
+      if (receive && result.text !== undefined) {
+        result.text = result.error ? undefined : await receive(result.text, result)
         if (signal.aborted) {
           return
         }

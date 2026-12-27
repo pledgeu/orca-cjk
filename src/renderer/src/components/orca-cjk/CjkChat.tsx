@@ -1,12 +1,12 @@
 import { useState } from 'react'
 import { ArrowUp, FileText, Folder, Paperclip, Square, SquarePen, Terminal } from 'lucide-react'
-import { getExecutionHostIdFromWorktreeHostIdentity } from '#shared/worktree/host-qualified-identity'
-import { LOCAL_EXECUTION_HOST_ID } from '#shared/execution-host/execution-host'
 import type { OrcaCjkApi } from '#shared/orca-cjk'
 import cjkIcon from '../../../../../resources/cjk.png'
 import { Button } from '@/components/ui/button'
+import { Label } from '@/components/ui/label'
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
 import { SecuritySurface } from '@/components/ui/security-surface'
+import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useTranslate } from '@/i18n/use-translate'
@@ -59,14 +59,44 @@ function Attachments({ chat }: { chat: Chat }): React.JSX.Element | null {
 
 function Composer({ chat }: { chat: Chat }): React.JSX.Element {
   const t = useTranslate()
-  const { running, locked, draft, selection, key, config } = chat
-  const local =
-    getExecutionHostIdFromWorktreeHostIdentity(chat.workspaceId) === LOCAL_EXECUTION_HOST_ID
+  const { running, locked, draft, selection, key, config, local, repository } = chat
+  if (chat.turns.at(-1)?.repository) {
+    return (
+      <div className="mx-auto flex w-full max-w-3xl flex-wrap items-center justify-between gap-2 border-t pt-3">
+        <p className="text-xs text-muted-foreground">
+          {running
+            ? t('orcaCjk.codeWorking', 'Working in a temporary copy of this project…')
+            : t(
+                'orcaCjk.codeNewChat',
+                'Each code task uses a separate copy. Start a new chat to continue.'
+              )}
+        </p>
+        {running ? (
+          <Button variant="outline" size="toolbar" onClick={() => void chat.stop()}>
+            <Square className="size-3.5 fill-current" />
+            {t('orcaCjk.stop', 'Stop')}
+          </Button>
+        ) : (
+          <Button variant="outline" size="toolbar" disabled={locked} onClick={chat.reset}>
+            <SquarePen />
+            {t('orcaCjk.newChat', 'New chat')}
+          </Button>
+        )}
+        {chat.error && (
+          <p role="alert" className="w-full text-xs text-destructive">
+            {chat.error}
+          </p>
+        )}
+      </div>
+    )
+  }
   const action = running
     ? t('orcaCjk.stop', 'Stop')
-    : selection.documents
-      ? t('orcaCjk.startDocuments', 'Send with documents')
-      : t('orcaCjk.startSingle', 'Send')
+    : repository
+      ? t('orcaCjk.codeStart', 'Start code task')
+      : selection.documents
+        ? t('orcaCjk.startDocuments', 'Send with documents')
+        : t('orcaCjk.startSingle', 'Send')
   const prompt = chat.parentId
     ? t('orcaCjk.followUp', 'Ask a follow-up…')
     : t('orcaCjk.chatPrompt', 'Ask a question or describe a task…')
@@ -74,6 +104,15 @@ function Composer({ chat }: { chat: Chat }): React.JSX.Element {
     <div className="mx-auto w-full max-w-3xl space-y-2">
       <div className="space-y-2 rounded-xl border border-border bg-card p-2.5 text-card-foreground shadow-xs focus-within:border-ring">
         <Attachments chat={chat} />
+        {repository && (
+          <p role="status" className="px-2 pt-1 text-xs leading-relaxed">
+            {t(
+              'orcaCjk.codeNotice',
+              'The model can run Python, shell commands, offline pip and Git in a temporary copy. It receives tool results, including file contents. Results go into a new folder. Original files stay unchanged. Up to {{calls}} requests.',
+              { calls: config.maxCalls }
+            )}
+          </p>
+        )}
         <div className="px-2 py-1.5">
           <Textarea
             variant="composite"
@@ -103,7 +142,7 @@ function Composer({ chat }: { chat: Chat }): React.JSX.Element {
           <Button
             size="toolbar"
             variant="ghost"
-            disabled={locked}
+            disabled={locked || repository}
             onClick={() => void selection.choose()}
           >
             {selection.choosing && !selection.readingTask ? <LoadingSpinner /> : <Paperclip />}
@@ -113,12 +152,27 @@ function Composer({ chat }: { chat: Chat }): React.JSX.Element {
             <Button
               size="toolbar"
               variant="ghost"
-              disabled={locked}
+              disabled={locked || repository}
               onClick={() => void chat.readTask()}
             >
               {selection.readingTask ? <LoadingSpinner /> : <FileText />}
               {t('orcaCjk.taskFiles', 'Read TASK.md')}
             </Button>
+          )}
+          {chat.codeAvailable && (
+            <Label variant="dialog" className="mx-2">
+              <Switch
+                data-testid="orca-cjk-code-toggle"
+                size="compact"
+                disabled={locked}
+                checked={repository}
+                onCheckedChange={(checked) => {
+                  chat.setCodeMode(checked)
+                  chat.setError('')
+                }}
+              />
+              {t('orcaCjk.codeTask', 'Code task')}
+            </Label>
           )}
           <div className="ml-auto flex min-w-0 max-w-full items-center gap-1.5">
             <ChatModels chat={chat} />
@@ -147,7 +201,7 @@ function Composer({ chat }: { chat: Chat }): React.JSX.Element {
         </div>
       </div>
       <div className="space-y-1 px-2 text-xs text-muted-foreground wrap-anywhere">
-        {local && !selection.documents && !running && (
+        {local && !repository && !selection.documents && !running && (
           <p>
             {t(
               'orcaCjk.taskFilesHint',

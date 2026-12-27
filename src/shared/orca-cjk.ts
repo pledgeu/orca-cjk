@@ -37,7 +37,8 @@ export type CjkConfig = {
 }
 
 type Conversation = { workspaceId?: string; parentId?: string }
-export type CjkRequest = CjkConfig & Conversation & { prompt: string; documentsId?: string }
+export type CjkRequest = CjkConfig &
+  Conversation & { prompt: string; documentsId?: string; repository?: boolean }
 export type CjkConnection = { baseUrl: string; apiKey: string }
 export type ModelInfo = {
   id: string
@@ -72,7 +73,17 @@ export function minimumDocumentCalls(names: readonly string[]): number {
 }
 
 export type CjkWorkspaceTool = {
-  action: 'invalid' | 'plan' | 'run' | 'verify' | 'inspect' | 'draft' | 'revise' | 'finish'
+  commands?: { id: string; name: string; input: string; output: string; ok: boolean }[]
+  action:
+    | 'repository'
+    | 'invalid'
+    | 'plan'
+    | 'run'
+    | 'verify'
+    | 'inspect'
+    | 'draft'
+    | 'revise'
+    | 'finish'
   title: string
   plan?: string[]
   code?: string
@@ -141,6 +152,7 @@ export type CjkRun = Conversation & {
   promptDigest?: string
   connectionDigest?: string
   prompt?: string
+  repository?: boolean
   workspace?: boolean
   outputDirectory?: string
   retryable?: boolean

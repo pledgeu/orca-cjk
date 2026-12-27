@@ -1,11 +1,13 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
-import type { CjkConfig, CjkMember, CjkProfile, CjkRun, OrcaCjkApi } from '#shared/orca-cjk'
+import { getExecutionHostIdFromWorktreeHostIdentity } from '#shared/worktree/host-qualified-identity'
+import { LOCAL_EXECUTION_HOST_ID } from '#shared/execution-host/execution-host'
+import type { CjkProfile, CjkRun, OrcaCjkApi } from '#shared/orca-cjk'
 import { useTranslate } from '@/i18n/use-translate'
 import { actionError } from './CjkControls'
 import { useCjkDocuments } from './CjkDocuments'
 import { CJK_CLOSED } from './CjkLauncher'
+import { selectChatModel, modelOf, type Model } from './cjk-chat-config'
 
-type Model = { keyId: string; model: string }
 export type ChatSession = { draft: string; head?: string; choice?: Model }
 
 async function readThread(api: OrcaCjkApi, workspaceId: string, id: string, live?: CjkRun | null) {
@@ -23,29 +25,6 @@ async function readThread(api: OrcaCjkApi, workspaceId: string, id: string, live
 
 function newer(run: CjkRun, update?: CjkRun): CjkRun {
   return update?.id === run.id && update.seq > run.seq ? update : run
-}
-
-function modelOf(run?: CjkRun): Model | undefined {
-  const member = run?.snapshot?.members[0] ?? run?.steps[0]
-  return member && { keyId: member.keyId ?? 'default', model: member.model }
-}
-
-function chatConfig(saved: CjkConfig | undefined, choice: Model): CjkConfig {
-  const member = saved?.mode === 'single' ? saved.members[0] : undefined
-  const first: CjkMember =
-    member && (member.keyId ?? 'default') === choice.keyId
-      ? member
-      : { id: 'chat', model: choice.model, role: '', skillIds: [] }
-  return {
-    concurrency: 1,
-    maxCalls: 7,
-    ...saved,
-    mode: 'single',
-    members: [{ ...first, ...choice }],
-    requiredMembers: undefined,
-    editor: { id: 'editor', role: '', model: '', skillIds: [] },
-    skills: saved?.skills.filter((skill) => first.skillIds.includes(skill.id)) ?? []
-  }
 }
 
 function useChatData(api: OrcaCjkApi, workspaceId: string, initial?: ChatSession) {
@@ -143,6 +122,7 @@ export function useCjkChat(
   const [initial] = useState(() => sessions.get(workspaceId))
   const [editedDraft, setDraft] = useState<string | undefined>(initial?.draft || undefined)
   const [connecting, setConnecting] = useState(false)
+  const [codeMode, setCodeMode] = useState(false)
   const [modelsOpen, setModelsOpen] = useState(false)
   const {
     profile,
@@ -159,7 +139,11 @@ export function useCjkChat(
   } = useChatData(api, workspaceId, initial)
   const last = turns.at(-1)
   const running = last?.status === 'running'
-  const selection = useCjkDocuments(api, !running, setError)
+  const local = getExecutionHostIdFromWorktreeHostIdentity(workspaceId) === LOCAL_EXECUTION_HOST_ID
+  const selection = useCjkDocuments(api, !running && !codeMode && !last?.repository, setError)
+  const codeAvailable =
+    local && window.api.platform?.get().platform === 'darwin' && !last && !selection.documents
+  const repository = codeAvailable && codeMode
   const task = selection.documents?.task
   const draft =
     editedDraft ??
@@ -170,19 +154,13 @@ export function useCjkChat(
         )
       : '')
   const locked = busy || running || selection.choosing || connecting
-  const saved = profile?.config
-  const first = saved?.members[0]
-  const preferred = choice?.keyId ?? first?.keyId ?? 'default'
-  const key = profile?.keys.find((item) => item.id === preferred) ?? profile?.keys[0]
-  const model =
-    (key?.id === preferred ? (choice?.model ?? first?.model) : '') ||
-    (key?.models?.length === 1 ? key.models[0].id : '')
-  const config = chatConfig(saved, { keyId: key?.id ?? 'default', model })
+  const { key, model, config } = selectChatModel(profile, choice, repository)
   const singleTurn = config.saveBodies === false || config.sensitivity === 'sensitive'
   const previous = turns.findLast((turn) => turn.status === 'completed')
   const newConnection = !!previous && modelOf(previous)?.keyId !== key?.id
   const parentId =
     !task &&
+    !previous?.repository &&
     !singleTurn &&
     !newConnection &&
     previous?.prompt &&
@@ -206,6 +184,7 @@ export function useCjkChat(
   }
 
   function reset() {
+    setCodeMode(false)
     selection.clear()
     setTurns([])
     setDraft('')
@@ -220,6 +199,7 @@ export function useCjkChat(
           setError(t('orcaCjk.noRun', 'Run no longer available. Refresh the history.'))
           return
         }
+        setCodeMode(false)
         selection.clear()
         setTurns([...list.slice(0, -1), newer(tail, progress.current)])
         setChoice(modelOf(tail))
@@ -229,7 +209,7 @@ export function useCjkChat(
   }
 
   async function send() {
-    if (locked || !draft.trim() || !profile) {
+    if (locked || last?.repository || !draft.trim() || !profile) {
       return
     }
     if (!key || !model) {
@@ -252,7 +232,7 @@ export function useCjkChat(
         ...config,
         prompt: draft,
         workspaceId,
-        parentId,
+        ...(repository ? { repository: true } : { parentId }),
         ...(documents && { documentsId: documents.id, stream: false })
       })
       .finally(documents ? selection.clear : undefined)
@@ -262,6 +242,7 @@ export function useCjkChat(
           return
         }
         const started = newer(result, progress.current)
+        setCodeMode(false)
         setDraft((value) => (value === editedDraft ? '' : value))
         setTurns((list) => [...(newConnection || task ? [] : list), started])
       })
@@ -282,6 +263,10 @@ export function useCjkChat(
   return {
     api,
     workspaceId,
+    local,
+    codeAvailable,
+    repository,
+    setCodeMode,
     profile,
     setProfile,
     key,

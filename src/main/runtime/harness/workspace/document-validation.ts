@@ -4,7 +4,7 @@ export const DOCUMENT_BYTES = 256 * 1024
 const DEVICE = /^(?:con|prn|aux|nul|clock\$|conin\$|conout\$|com\d|lpt\d)\s*\./i
 const SENSITIVE_NAME =
   /(?:^|[^a-z0-9])(?:auth|credentials?|(?:client[ _-]?)?secrets?|passwords?|passwd|(?:access[ _-]?|refresh[ _-]?)?tokens?|api[ _-]?keys?|private[ _-]?keys?|id_(?:rsa|ed25519|dsa|ecdsa)|keychain|env)(?:[^a-z0-9]|$)|密码|凭据|密钥|令牌/i
-const CREDENTIAL =
+export const CREDENTIAL =
   /\b(?:sk-[\w-]{12,}|bearer\s+[\w.+/=-]+)|(?:authorization|password|passwd|token|secret|(?:api|private|access|account)[ _-]?key|密码|密钥|令牌)["']?\s*[:=：]\s*\S/i
 const CREDENTIAL_COLUMN =
   /(?:^\uFEFF?|,)[ \t]*"?(?:authorization|password|passwd|(?:(?:access|refresh)[ _-]?)?token|(?:client[ _-]?)?secret|(?:api|private|access|account)[ _-]?key|密码|密钥|令牌)"?[ \t]*(?:,|\r|\n|$)/i

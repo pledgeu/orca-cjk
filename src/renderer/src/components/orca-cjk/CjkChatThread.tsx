@@ -11,7 +11,8 @@ const ChatTurn = memo(function ChatTurn({ run }: { run: CjkRun }) {
   const t = useTranslate()
   const running = run.status === 'running'
   const last = run.steps.at(-1)
-  const answer = run.answer ?? (run.workspace ? undefined : last?.text)
+  const hasTools = run.workspace || run.repository
+  const answer = run.answer ?? (hasTools ? undefined : last?.text)
   const error =
     run.status === 'interrupted'
       ? interruptedText(t, run)
@@ -27,7 +28,7 @@ const ChatTurn = memo(function ChatTurn({ run }: { run: CjkRun }) {
         </div>
       )}
       <div className="space-y-3">
-        {run.workspace && <WorkspaceSteps run={run} />}
+        {hasTools && <WorkspaceSteps run={run} />}
         {answer && (
           <NativeChatMarkdown
             variant="document"

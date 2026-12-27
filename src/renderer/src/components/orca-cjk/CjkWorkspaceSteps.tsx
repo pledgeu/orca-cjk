@@ -1,3 +1,4 @@
+// @protected-copy scope=file
 import { ChevronRight, CodeXml, ListChecks, ShieldCheck } from 'lucide-react'
 import type { CjkRun, CjkWorkspaceTool } from '#shared/orca-cjk'
 import { useIntlLocale, useTranslate } from '@/i18n/use-translate'
@@ -45,6 +46,56 @@ function Program({ tool, receipt }: { tool: CjkWorkspaceTool; receipt?: string }
   )
 }
 
+export function RepositoryCommands({ tool }: { tool: CjkWorkspaceTool }) {
+  const t = useTranslate()
+  return (
+    <div className="space-y-1.5 text-xs select-text">
+      {tool.error && <p className="text-destructive">{tool.error}</p>}
+      {!!tool.writes?.length && (
+        <p className="wrap-anywhere">
+          {t('orcaCjk.codeChanges', 'Changed files · {{names}}', { names: tool.writes.join(', ') })}
+        </p>
+      )}
+      {tool.commands?.map((command) => (
+        <details key={command.id} className="group/command min-w-0">
+          <summary className="flex cursor-pointer list-none items-center gap-1.5 text-muted-foreground hover:text-foreground">
+            <ChevronRight className="size-3.5 shrink-0 group-open/command:rotate-90" />
+            <span className="shrink-0 font-mono">{command.name}</span>
+            <span className="min-w-0 truncate font-mono text-foreground">{command.input}</span>
+            <span className={command.ok ? 'shrink-0' : 'shrink-0 text-destructive'}>
+              {command.ok ? t('orcaCjk.completed', 'Completed') : t('orcaCjk.failed', 'Failed')}
+            </span>
+          </summary>
+          <div className="my-1.5 divide-y overflow-hidden rounded-md border">
+            <pre
+              dir="ltr"
+              className="scrollbar-sleek max-h-36 overflow-auto bg-muted px-3 py-2 font-mono whitespace-pre-wrap wrap-anywhere"
+            >
+              {command.input}
+            </pre>
+            {command.output && (
+              <pre
+                dir="ltr"
+                className="scrollbar-sleek max-h-64 overflow-auto px-3 py-2 font-mono whitespace-pre-wrap wrap-anywhere"
+              >
+                {command.output}
+              </pre>
+            )}
+          </div>
+        </details>
+      ))}
+      {tool.log && (
+        <pre
+          dir="ltr"
+          className="scrollbar-sleek max-h-48 overflow-auto rounded-md bg-muted p-3 font-mono whitespace-pre-wrap wrap-anywhere"
+        >
+          {tool.log}
+        </pre>
+      )}
+    </div>
+  )
+}
+
 function ToolSummary({ tool, receipt }: { tool: CjkWorkspaceTool; receipt?: string }) {
   const t = useTranslate()
   return (
@@ -83,11 +134,32 @@ export function WorkspaceSteps({ run }: { run: CjkRun }) {
   const counted = billed.length > 0 && billed.every((step) => step.usage?.total !== undefined)
   const total = billed.reduce((sum, step) => sum + (step.usage?.total ?? 0), 0)
   const verified = run.outputDirectory && run.steps.some((step) => step.tool?.verified)
+  const lastCheck = run.repository
+    ? run.steps
+        .flatMap((step) => step.tool?.commands ?? [])
+        .findLast((command) => command.name === 'verify')
+    : undefined
   return (
-    <details className="group text-xs" open={run.status === 'running' || !run.answer}>
+    <details
+      className="group text-xs"
+      open={run.status === 'running' || !run.answer || lastCheck?.ok === false}
+    >
       <summary className="flex cursor-pointer list-none flex-wrap items-center gap-1.5 text-muted-foreground hover:text-foreground">
         <ChevronRight className="size-3.5 group-open:rotate-90" />
-        {verified ? (
+        {run.repository ? (
+          <>
+            <CodeXml className="size-3.5" />
+            {t('orcaCjk.codeTask', 'Code task')}
+            {lastCheck && (
+              <span className={lastCheck.ok ? 'font-medium text-foreground' : 'text-destructive'}>
+                ·{' '}
+                {lastCheck.ok
+                  ? t('orcaCjk.codeCheckPassed', 'Last check passed')
+                  : t('orcaCjk.codeCheckFailed', 'Last check failed')}
+              </span>
+            )}
+          </>
+        ) : verified ? (
           <>
             <ListChecks className="size-3.5" />
             {t('orcaCjk.programComplete', 'Computed and checked')}
@@ -131,7 +203,9 @@ export function WorkspaceSteps({ run }: { run: CjkRun }) {
                   : statuses[step.status]}
               </span>
             </div>
-            {step.tool ? (
+            {run.repository && step.tool ? (
+              <RepositoryCommands tool={step.tool} />
+            ) : step.tool ? (
               <ToolSummary tool={step.tool} receipt={step.text} />
             ) : (
               step.text &&

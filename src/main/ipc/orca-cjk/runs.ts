@@ -3,6 +3,7 @@ import type { CjkConnection, CjkRequest, CjkRun, CjkSkill } from '#shared/orca-c
 import { priceCjkRun } from '#shared/orca-cjk-cost'
 import { loadConversation } from './conversation'
 import type { WorkspaceDocuments } from '../../runtime/harness/workspace/documents'
+import { createRepositoryJob } from '../../runtime/harness/repository/job'
 import { createWorkspaceJob } from '../../runtime/harness/workspace/job'
 import { createCollaboration } from '../../runtime/harness/collaboration'
 import type { Retry } from '../../runtime/harness/collaboration-plan'
@@ -102,11 +103,18 @@ export class CjkRuns {
     )
   }
 
-  async start(input: CjkRequest, retry?: Retry, documents?: WorkspaceDocuments): Promise<CjkRun> {
+  async start(
+    input: CjkRequest,
+    retry?: Retry,
+    documents?: WorkspaceDocuments,
+    folder?: string
+  ): Promise<CjkRun> {
     this.ensureIdle()
     const config = parseConfig(input)
     const { prompt, workspaceId, parentId } = input
     if (
+      (input.repository === true) !== Boolean(folder) ||
+      (folder && (!workspaceId || parentId !== undefined || documents || retry)) ||
       (input.documentsId !== undefined) !== Boolean(documents) ||
       ((documents || workspaceId !== undefined || parentId !== undefined) &&
         (retry || config.mode !== 'single'))
@@ -165,9 +173,11 @@ export class CjkRuns {
       }
     }
     const request = { ...config, prompt }
-    const job = documents
-      ? createWorkspaceJob(id, connections, request, publish, documents, history)
-      : createCollaboration(id, connections, request, publish, retry, history)
+    const job = folder
+      ? createRepositoryJob(id, connections, request, publish, folder)
+      : documents
+        ? createWorkspaceJob(id, connections, request, publish, documents, history)
+        : createCollaboration(id, connections, request, publish, retry, history)
     if (!workspaceId && !retry && config.sensitivity !== 'sensitive') {
       await this.profile.saveConfig(config)
     }

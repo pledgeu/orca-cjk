@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
 import { useIntlLocale, useTranslate, type Translate } from '@/i18n/use-translate'
 import { RunUsage } from './CjkRunUsage'
+import { RepositoryCommands } from './CjkWorkspaceSteps'
 import { Choice, Confirm, CopyText, OutputDirectory } from './CjkControls'
 import { costText } from './CjkPrices'
 import {
@@ -133,6 +134,7 @@ export function Results({
     none: t('orcaCjk.none', 'No charge')
   }
   const config = run.snapshot
+  const hasTools = run.workspace || run.repository
   const drafts = run.steps.filter((s) => s.stage === 'draft' && s.text)
   function name(id: string): string {
     const index = (
@@ -184,12 +186,12 @@ export function Results({
           </div>
         </div>
       )}
-      {!run.workspace && drafts.length > 1 && <Compare drafts={drafts} name={name} />}
+      {!hasTools && drafts.length > 1 && <Compare drafts={drafts} name={name} />}
       <div className="space-y-2">
         <div className="flex flex-wrap items-center gap-2">
           <h3 className="mr-auto text-sm font-medium">{t('orcaCjk.steps', 'Run details')}</h3>
           <span role="status" className="text-xs text-muted-foreground">
-            {run.workspace
+            {hasTools
               ? t('orcaCjk.documentCounts', 'Attempted {{attempted}} · Sent {{sent}}', {
                   attempted: run.attempted,
                   sent: run.calls
@@ -213,17 +215,17 @@ export function Results({
               !!error ||
               step.status === 'needs_repair' ||
               step.status === 'unknown' ||
-              (!!step.text && (pending || (run.workspace && step.text !== run.answer)))
+              (!!step.text && (pending || (hasTools && step.text !== run.answer)))
             return (
               <div key={step.id} className="flex items-start gap-1 px-3 py-2">
                 <details className="group min-w-0 flex-1" open={show}>
                   <summary className="flex min-h-7 cursor-pointer list-none flex-wrap items-center gap-x-2 gap-y-1 text-xs">
                     <ChevronRight className="size-3.5 text-muted-foreground group-open:rotate-90" />
                     <span className="font-medium">
-                      {run.workspace
+                      {hasTools
                         ? t('orcaCjk.documentStep', 'Step {{index}}', { index: index + 1 })
                         : stages[step.stage]}
-                      {!run.workspace && step.stage !== 'final' && ` · ${name(step.memberId)}`}
+                      {!hasTools && step.stage !== 'final' && ` · ${name(step.memberId)}`}
                       {step.targetIds?.length ? ` → ${step.targetIds.map(name).join(', ')}` : ''}
                     </span>
                     <span className="mr-auto wrap-anywhere font-mono">{step.model}</span>
@@ -254,12 +256,13 @@ export function Results({
                       </span>
                     )}
                   </summary>
+                  {run.repository && step.tool && <RepositoryCommands tool={step.tool} />}
                   <StepReceipt
                     step={step}
                     config={config}
                     error={error}
                     name={name}
-                    onRetry={onRetry && run.retryable && !run.workspace ? setRetry : undefined}
+                    onRetry={onRetry && run.retryable && !hasTools ? setRetry : undefined}
                   />
                 </details>
                 {onStop && pending && (

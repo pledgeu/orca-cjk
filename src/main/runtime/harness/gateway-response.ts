@@ -3,6 +3,7 @@ import {
   API_RESPONSE_JSON_LIMITS,
   readFetchResponseJsonWithinLimit
 } from '#shared/network/fetch-response-body'
+import type { ToolStream } from './repository/stream'
 import type { CjkStep } from '#shared/orca-cjk'
 import { isPlainRecord } from '#shared/validation/plain-record'
 
@@ -52,7 +53,9 @@ function readUsage(value: unknown): CjkStep['usage'] {
   const total =
     tokenCount(value.total_tokens) ?? (input != null && output != null ? input + output : undefined)
   const details = value.prompt_tokens_details
-  const cached = isPlainRecord(details) ? tokenCount(details.cached_tokens) : undefined
+  const cached =
+    (isPlainRecord(details) ? tokenCount(details.cached_tokens) : undefined) ??
+    tokenCount(value.prompt_cache_hit_tokens)
   return input == null && output == null && total == null
     ? undefined
     : { input, output, total, cached }
@@ -137,7 +140,8 @@ export async function readChatResponse(
   requestId: string | undefined,
   signal: AbortSignal,
   onText?: (text: string) => void,
-  onRequestId?: (id: string) => void
+  onRequestId?: (id: string) => void,
+  native?: ToolStream
 ): Promise<ChatResult> {
   const streamed = /^text\/event-stream\b/i.test(response.headers.get('content-type') ?? '')
   const frames = streamed
@@ -184,6 +188,7 @@ export async function readChatResponse(
     ) {
       hasTools = true
     }
+    native?.append(message)
     const part = message.content
     if (part == null) {
       continue
@@ -199,6 +204,12 @@ export async function readChatResponse(
       onText(safePartial(content, key))
       nextUpdate = Date.now() + 120
     }
+  }
+  if (native && hasTools && receipt.finishReason === 'tool_calls') {
+    if (unsafeReply(JSON.stringify(native.assistant(content)), key)) {
+      throw new SyntaxError('Invalid tool content')
+    }
+    return { ...receipt, text: content.trim() }
   }
   return finishResponse(receipt, content, key, hasTools)
 }

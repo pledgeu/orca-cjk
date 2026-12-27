@@ -1,3 +1,4 @@
+import type { ToolStream } from './repository/stream'
 import { JsonTextStructureCapacityError } from '#shared/json-stream/json-text-structure-limit'
 import { waitForPromiseWithSignal } from '#shared/concurrency/abort-signal-reason'
 import {
@@ -89,7 +90,9 @@ function statusError(response: Response, key: string, requestId?: string): Gatew
   )
 }
 
+export type NativeTools = { definitions: readonly object[]; response: ToolStream }
 type Callbacks = {
+  native?: NativeTools
   onDispatch?: () => void
   onRequestId?: (id: string) => void
   onText?: (text: string) => void
@@ -182,7 +185,11 @@ export async function listModels(connection: CjkConnection, timeoutMs = 30_000):
   return [...models]
 }
 
-export type ChatMessage = { role: 'system' | 'user' | 'assistant'; content: string }
+export type ChatMessage = {
+  role: 'system' | 'user' | 'assistant' | 'tool'
+  content: string
+  tool_call_id?: string
+}
 
 export async function completeChat(
   gateway: CjkConnection,
@@ -192,8 +199,17 @@ export async function completeChat(
   options: Callbacks & Pick<CjkConfig, 'stream' | 'seed' | 'temperature' | 'timeoutMs'> = {}
 ) {
   const { stream = false, temperature, seed, timeoutMs = 180_000 } = options
-  const body = JSON.stringify({ model, messages, stream, temperature, seed })
+  const body = JSON.stringify({
+    model,
+    messages,
+    stream,
+    temperature,
+    seed,
+    tools: options.native?.definitions,
+    stream_options: stream && options.native ? { include_usage: true } : undefined
+  })
   if (
+    (options.native && echoesCredential(body, gateway.apiKey)) ||
     echoesCredential(model, gateway.apiKey) ||
     messages.some(({ content }) => echoesCredential(content, gateway.apiKey))
   ) {
@@ -204,7 +220,15 @@ export async function completeChat(
     gateway,
     deadline,
     (response, id) =>
-      readChatResponse(response, gateway.apiKey, id, deadline, options.onText, options.onRequestId),
+      readChatResponse(
+        response,
+        gateway.apiKey,
+        id,
+        deadline,
+        options.onText,
+        options.onRequestId,
+        options.native?.response
+      ),
     body,
     options
   )

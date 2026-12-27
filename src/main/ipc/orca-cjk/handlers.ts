@@ -40,9 +40,16 @@ export function registerCjkHandlers(ipc: IpcHandleRegistrar, store: Store): void
     lane = 'profile'
   ): void {
     ipc.handle(`orcaCjk:${method}`, (event, ...args: Parameters<OrcaCjkApi[K]>) => {
+      const first = args[0]
+      const repository =
+        method === 'start' &&
+        typeof first === 'object' &&
+        first !== null &&
+        'repository' in first &&
+        first.repository === true
       if (
         !isFullTrustUIRendererMainFrame(event) ||
-        (method === 'readTaskDocuments' && !senderIs(event.sender, 'main'))
+        ((method === 'readTaskDocuments' || repository) && !senderIs(event.sender, 'main'))
       ) {
         throw new Error('仅允许本机工作台使用个人模型。')
       }
@@ -104,6 +111,19 @@ export function registerCjkHandlers(ipc: IpcHandleRegistrar, store: Store): void
     }
   })
   handle('start', async (input) => {
+    if (input.repository === true) {
+      runs.ensureIdle()
+      if (
+        process.platform !== 'darwin' ||
+        !input.workspaceId ||
+        input.documentsId !== undefined ||
+        input.parentId !== undefined ||
+        input.mode !== 'single'
+      ) {
+        throw new Error('请在本机 macOS 项目中新建单模型代码任务。')
+      }
+      return runs.start(input, undefined, undefined, await taskDirectory(store, input.workspaceId))
+    }
     if (input.documentsId === undefined) {
       return runs.start(input)
     }
