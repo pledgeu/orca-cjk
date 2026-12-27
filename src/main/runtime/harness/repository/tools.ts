@@ -25,15 +25,17 @@ const path = 'Relative file name under the project root.'
 export const toolDefinitions = [
   definition(
     'shell',
-    'Run a noninteractive /bin/sh command in the project. Supports Python 3.12, git, shell and offline pip. Use python3 -m pip install --no-index --no-deps --target .deps vendor/*.whl. PYTHONPATH includes .deps. No network. State persists on disk, not between shells.',
+    'Run a noninteractive /bin/sh command from the project root. Supports Python 3.12, git, shell and offline pip. Use python3 -m pip install --no-index --no-deps --target .deps vendor/*.whl. PYTHONPATH includes .deps. No network; each command has a 30-second limit and output is clipped. Writes are limited to the project directory and $TMPDIR (.cjk-runtime); /tmp is not writable. State persists on disk, not between shells.',
     { command: 'Shell command. Use && between dependent operations.' }
   ),
-  definition('read_file', 'Read a UTF-8 project file. For large files use shell and sed.', {
-    path
-  }),
+  definition(
+    'read_file',
+    'Read up to 64 KiB of a UTF-8 project file. For larger files use shell and sed.',
+    { path }
+  ),
   definition(
     'write_file',
-    'Create or replace one UTF-8 project file, including missing parent directories.',
+    'Create or replace one UTF-8 project file, including missing parent directories. Prefer edit_file for small changes.',
     { path, content: 'Complete text of the new version.' }
   ),
   definition('edit_file', 'Replace exactly one matching section of a UTF-8 project file.', {
@@ -43,7 +45,7 @@ export const toolDefinitions = [
   }),
   definition(
     'verify',
-    'Run the actual tests or checks after editing. Use as the last tool before reporting. Nonzero exit means failure. Use && to include multiple checks.',
+    "Run the project's real tests or checks in a clean copy after the last edit. Nonzero exit means failure. Use && to include multiple checks. On success the verified copy is saved; do not modify files afterwards—reply with a summary.",
     { command: 'Test command with a meaningful exit status.' }
   )
 ]

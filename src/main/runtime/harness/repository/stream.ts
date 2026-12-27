@@ -9,6 +9,11 @@ export type ToolCall = {
 export class ToolStream {
   private readonly calls: ToolCall[] = []
   private reasoning = ''
+  private malformed = false
+
+  invalidate() {
+    this.malformed = true
+  }
 
   append(delta: Record<string, unknown>) {
     if (typeof delta.reasoning_content === 'string') {
@@ -55,7 +60,11 @@ export class ToolStream {
   }
 
   validate() {
-    if (!this.calls.length || new Set(this.calls.map((c) => c.id)).size !== this.calls.length) {
+    if (
+      this.malformed ||
+      !this.calls.length ||
+      new Set(this.calls.map((c) => c.id)).size !== this.calls.length
+    ) {
       throw new SyntaxError('Missing or duplicate calls')
     }
     for (const c of this.calls) {

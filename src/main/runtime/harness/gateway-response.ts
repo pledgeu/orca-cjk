@@ -134,6 +134,38 @@ async function* eventData(response: Response, signal: AbortSignal): AsyncGenerat
   }
 }
 
+function appendNative(native: ToolStream | undefined, message: Record<string, unknown>) {
+  try {
+    native?.append(message)
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) {
+      throw error
+    }
+    native?.invalidate()
+  }
+}
+
+function toolReply(
+  receipt: ChatResult,
+  native: ToolStream,
+  content: string,
+  key: string
+): ChatResult {
+  let serialized: string | undefined
+  try {
+    serialized = JSON.stringify(native.assistant(content))
+  } catch (error) {
+    // Malformed tool calls return text so the tool loop can ask the model to retry.
+    if (!(error instanceof SyntaxError)) {
+      throw error
+    }
+  }
+  if (unsafeReply(content, key) || (serialized && unsafeReply(serialized, key))) {
+    throw new SyntaxError('Invalid tool content')
+  }
+  return { ...receipt, text: content.trim() }
+}
+
 export async function readChatResponse(
   response: Response,
   key: string,
@@ -188,7 +220,7 @@ export async function readChatResponse(
     ) {
       hasTools = true
     }
-    native?.append(message)
+    appendNative(native, message)
     const part = message.content
     if (part == null) {
       continue
@@ -206,10 +238,7 @@ export async function readChatResponse(
     }
   }
   if (native && hasTools && receipt.finishReason === 'tool_calls') {
-    if (unsafeReply(JSON.stringify(native.assistant(content)), key)) {
-      throw new SyntaxError('Invalid tool content')
-    }
-    return { ...receipt, text: content.trim() }
+    return toolReply(receipt, native, content, key)
   }
   return finishResponse(receipt, content, key, hasTools)
 }
