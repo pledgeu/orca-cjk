@@ -182,7 +182,7 @@ export async function listModels(connection: CjkConnection, timeoutMs = 30_000):
   return [...models]
 }
 
-export type ChatMessage = { role: 'system' | 'user'; content: string }
+export type ChatMessage = { role: 'system' | 'user' | 'assistant'; content: string }
 
 export async function completeChat(
   gateway: CjkConnection,

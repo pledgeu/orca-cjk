@@ -25,6 +25,15 @@ const LINEAR_TASK_PREFETCH_LIMIT = 36
 export function createUiTaskActions(set: AppStoreSet, get: AppStoreGet): Partial<UISlice> {
   return {
     activeView: 'terminal',
+    cjkWorkbench: null,
+    setCjkWorkbenchVisible: (visible) => {
+      const { activeWorktreeId, activeWorkspaceExecutionHostId, cjkWorkbench } = get()
+      if (visible && activeWorktreeId) {
+        set({ cjkWorkbench: { id: activeWorktreeId, hostId: activeWorkspaceExecutionHostId } })
+      } else if (cjkWorkbench) {
+        set({ cjkWorkbench: null })
+      }
+    },
     previousViewBeforeTasks: 'terminal',
     previousViewBeforeSettings: 'terminal',
     previousViewBeforeActivity: 'terminal',

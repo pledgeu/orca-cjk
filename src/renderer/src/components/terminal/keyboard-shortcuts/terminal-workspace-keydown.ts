@@ -1,3 +1,5 @@
+import { selectCjkChat } from '@/app-shell/cjk-workspace'
+import { appStoreActions } from '@/store/actions'
 import { reopenClosedWorkspaceTab } from '../tab-lifecycle/reopen-closed-workspace-tab'
 import { dispatchWorkspaceTabCommand } from '@/lib/workspace/tabs/workspace-tab-commands'
 import { keybindingMatchesAction } from '../../../../../shared/keybindings/matching'
@@ -69,6 +71,15 @@ export function handleTerminalWorkspaceKeyDown(
       platform: shortcutPlatform,
       keybindings
     })
+  }
+  if (!floatingWorkspaceFocused && selectCjkChat(useAppStore.getState())) {
+    if (
+      event.repeat ||
+      (!matchTabShortcut('tab.newTerminal') && !matchTabShortcut('tab.newMarkdown'))
+    ) {
+      return
+    }
+    appStoreActions.setCjkWorkbenchVisible(true)
   }
   if (activeWorktreeId && !event.repeat) {
     const agentShortcut = resolveTerminalAgentTabShortcut({

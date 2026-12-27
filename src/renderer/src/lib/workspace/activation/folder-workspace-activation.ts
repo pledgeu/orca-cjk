@@ -1,3 +1,4 @@
+import { canUseCjkChat, opensCjkChat } from '@/app-shell/cjk-workspace'
 import { useAppStore } from '@/store/index'
 import { workspaceHasSleepingAgentSessions } from '@/lib/workspace/activation/worktree-agent-activation-gate'
 import { resumeSleepingAgentSessionsForWorktree } from '@/lib/agent-session/resume/resume-sleeping-agent-session'
@@ -84,6 +85,10 @@ function activateAndRevealFolderWorkspaceInternal(
   }
 
   const hasActivationWork = Boolean(opts?.startup || opts?.setup)
+  const chat = opensCjkChat(opts)
+  if (chat) {
+    opts = { ...opts, providesInitialSurface: true }
+  }
   const structuredChatTab =
     !activationProvidesInitialSurface(opts) &&
     !hasActivationWork &&
@@ -122,6 +127,9 @@ function activateAndRevealFolderWorkspaceInternal(
     return { refused: { reason: 'owned-by-other-window', failureNotified: true } }
   }
   signalWorkspaceActivation()
+  if (canUseCjkChat()) {
+    state.setCjkWorkbenchVisible(!chat)
+  }
   if (state.activeView !== 'terminal') {
     state.setActiveView('terminal')
   }
@@ -185,7 +193,9 @@ function activateAndRevealFolderWorkspaceInternal(
       agent: opts?.agent
     })
   }
-  recordShownTabFocus(useAppStore.getState(), workspaceKey, isPlainAlreadyActiveFolder)
+  if (!chat) {
+    recordShownTabFocus(useAppStore.getState(), workspaceKey, isPlainAlreadyActiveFolder)
+  }
 
   return { opened: { primaryTabId } }
 }

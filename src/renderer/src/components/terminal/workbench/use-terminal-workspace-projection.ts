@@ -35,14 +35,19 @@ export function useTerminalWorkspaceProjection(controller: TerminalWorkspaceStor
   } = controller
   const foregroundTerminalTabIds = useMemo(() => {
     const ids = new Set<string>()
-    if (activeView === 'terminal' && activeTabType === 'terminal' && activeTabId) {
+    if (
+      renderedActiveWorktreeId &&
+      activeView === 'terminal' &&
+      activeTabType === 'terminal' &&
+      activeTabId
+    ) {
       ids.add(activeTabId)
     }
     for (const portal of activityTerminalPortals) {
       ids.add(portal.tabId)
     }
     return Array.from(ids)
-  }, [activeTabId, activeTabType, activeView, activityTerminalPortals])
+  }, [activeTabId, activeTabType, activeView, activityTerminalPortals, renderedActiveWorktreeId])
 
   useEffect(() => {
     setForegroundTerminalTabIds(foregroundTerminalTabIds)
@@ -107,7 +112,7 @@ export function useTerminalWorkspaceProjection(controller: TerminalWorkspaceStor
   useContextualTour(
     'workspace-agent-sessions',
     Boolean(
-      activeWorktreeId &&
+      renderedActiveWorktreeId &&
       activeView === 'terminal' &&
       workspaceSessionReady &&
       (activeTabType === 'agent-session' ||

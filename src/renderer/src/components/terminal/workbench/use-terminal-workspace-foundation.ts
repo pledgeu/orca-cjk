@@ -3,7 +3,8 @@ import { MountedTerminalWorktrees } from '../workspace-mounting/split-group-moun
 import { parseWorkspaceKey } from '../../../../../shared/workspace/identity/workspace-scope'
 import type { TerminalTab } from '../../../../../shared/workspace-layout/terminal-tab-types'
 import { useAppStore } from '../../../store/index'
-import { useAppStoreKey } from '@/store/use-app-store-keys'
+import { CJK_WORKSPACE_FIELDS, selectCjkChat } from '@/app-shell/cjk-workspace'
+import { useAppStoreFields, useAppStoreKey } from '@/store/use-app-store-keys'
 import { useWorktreeMap } from '../../../store/slices/worktrees/listing/use-worktree-catalog'
 import { getResolvedExecutionHostIdForWorktree } from '@/lib/workspace/ownership/resolved-worktree-execution-host'
 import type { WorktreeTabBucketProjection } from '@/lib/workspace/tabs/worktree-tab-bucket-projection'
@@ -54,7 +55,8 @@ export function useTerminalWorkspaceFoundation() {
   const worktreesById = useWorktreeMap()
   const folderWorkspaces = useAppStore((state) => selectFolderWorkspaces(state))
   const activeWorktreeId = useAppStoreKey('activeWorktreeId')
-  const renderedActiveWorktreeId = activeWorktreeId
+  const chat = useAppStoreFields(CJK_WORKSPACE_FIELDS, selectCjkChat)
+  const renderedActiveWorktreeId = chat ? null : activeWorktreeId
   const activeWorktreeDeferralHostId = useAppStore((state) =>
     getResolvedExecutionHostIdForWorktree(state, renderedActiveWorktreeId)
   )

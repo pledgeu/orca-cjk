@@ -1,3 +1,4 @@
+import type { ChatMessage } from './gateway'
 import type { CjkConnection, CjkRequest, CjkRun, CjkStep } from '#shared/orca-cjk'
 import { planCollaboration, type Resume, type Retry } from './collaboration-plan'
 import {
@@ -13,9 +14,10 @@ export function createCollaboration(
   connections: ReadonlyMap<string, CjkConnection>,
   request: CjkRequest,
   onProgress: Progress,
-  retry?: Retry
+  retry?: Retry,
+  history?: ChatMessage[]
 ) {
-  return job(id, connections, request, onProgress, retry)
+  return job(id, connections, request, onProgress, retry, history)
 }
 
 export function createJudgeRotation(
@@ -33,7 +35,8 @@ function job(
   connections: ReadonlyMap<string, CjkConnection>,
   request: CjkRequest,
   onProgress: Progress,
-  resume?: Resume
+  resume?: Resume,
+  history?: ChatMessage[]
 ) {
   const { config, state, authors, instructions, gateways, required, drafts, retry, repair, queue } =
     planCollaboration(id, connections, request, resume)
@@ -63,7 +66,7 @@ function job(
   function assign(step: CjkStep) {
     const system = instructions.get(step.memberId)!
     if (step.stage === 'draft') {
-      return { messages: draftMessages(system, prompt) }
+      return { messages: draftMessages(system, prompt, history) }
     }
     candidates ??= collectDrafts(drafts)
     if (step.stage === 'review') {

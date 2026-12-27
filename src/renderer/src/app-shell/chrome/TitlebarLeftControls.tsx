@@ -1,4 +1,5 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react'
+import { canUseCjkChat } from '@/app-shell/cjk-workspace'
 import { ArrowLeft, ArrowRight, LogIn, MoreHorizontal } from 'lucide-react'
 import { SidebarToggleIcon } from '@/components/icons/SidebarToggleIcon'
 import { CjkLauncher } from '@/components/orca-cjk/CjkLauncher'
@@ -264,7 +265,13 @@ export function TitlebarLeftControls({ layout }: { layout: AppChromeLayout }): R
           </ContextMenu>
         )}
       </div>
-      <CjkLauncher />
+      <CjkLauncher
+        onBackToChat={
+          layout.workspaceChromeActive && canUseCjkChat()
+            ? () => appStoreActions.setCjkWorkbenchVisible(false)
+            : undefined
+        }
+      />
       {/* Show shared workspace/page history wherever its shortcut is available. */}
       {shouldShowWorktreeHistoryControls(activeView) && !isTabWindow() && (
         // Collapsed headers shrink-wrap, so ml-auto alone cannot leave a history-button gutter.

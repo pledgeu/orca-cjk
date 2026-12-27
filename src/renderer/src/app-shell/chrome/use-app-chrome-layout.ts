@@ -1,3 +1,4 @@
+import { CJK_WORKSPACE_FIELDS, selectCjkChat } from '@/app-shell/cjk-workspace'
 import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { getExplorerTreeView } from '@/store/slices/right-sidebar/right-sidebar-route'
 import { useShallow } from '@/store/shallow'
@@ -116,8 +117,10 @@ export function useAppChromeLayout() {
   const shouldMountTerminalWorkbench = canMountTerminalWorkbenchNow || hasMountedTerminalWorkbench
   // Creation owns faux chrome throughout; retain the previous workspace without its real chrome.
   const creationLayoutActive = useAppStore(selectWorktreeCreationSurfaceShown)
+  const chat = useAppStoreFields(CJK_WORKSPACE_FIELDS, selectCjkChat)
+  const cjkChatVisible = chat && activeView === 'terminal' && !creationLayoutActive
   const workspaceChromeActive =
-    activeView === 'terminal' && hasActiveWorktree && !creationLayoutActive
+    !chat && activeView === 'terminal' && hasActiveWorktree && !creationLayoutActive
   // Activity/Space own full pages and hide the workspace sidebar; popped-out windows show a scoped sidebar.
   const showSidebar = showsWorkspaceSidebarForView(activeView)
   // Tasks/Landing keep sidebar-width chrome when open; creation suppresses stacked chrome.
@@ -170,7 +173,7 @@ export function useAppChromeLayout() {
     0,
     collapsedSidebarHeaderWidth - appRailWidth
   )
-  const showRightSidebarControls = canShowRightSidebarForView(activeView)
+  const showRightSidebarControls = !cjkChatVisible && canShowRightSidebarForView(activeView)
   const showTitlebarExpandButton = workspaceChromeActive && !hasTabBar && effectiveActiveTabExpanded
   const statusBarShown = statusBarVisible && supportsStatusBar
 
@@ -182,6 +185,7 @@ export function useAppChromeLayout() {
       appRailVisible,
       appRailWidth,
       botWindowMode,
+      cjkChatVisible,
       // Tab strips start right of the rail, so they only reserve the header's overhang past it.
       collapsedSidebarHeaderWidth: effectiveCollapsedSidebarHeaderWidth,
       creationLayoutActive,
@@ -226,6 +230,7 @@ export function useAppChromeLayout() {
       appRailVisible,
       appRailWidth,
       botWindowMode,
+      cjkChatVisible,
       creationLayoutActive,
       effectiveCollapsedSidebarHeaderWidth,
       hasActiveWorktree,

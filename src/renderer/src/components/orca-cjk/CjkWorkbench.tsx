@@ -8,6 +8,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
 import { useTranslate } from '@/i18n/use-translate'
 import { Connection } from './CjkConnection'
+import { Documents } from './CjkDocuments'
 import { Evaluation } from './CjkEvaluation'
 import { History } from './CjkHistory'
 import { Limits } from './CjkLimits'
@@ -81,6 +82,9 @@ function Setup({
           setError('')
         }}
       />
+      {config.mode === 'single' && (
+        <Documents selection={w.selection} disabled={w.running || w.busy} />
+      )}
       {changes.map(({ saved, latest, key }) => (
         <div key={key} className="flex flex-wrap items-center gap-2 rounded-md border p-3">
           <span role="status" className="mr-auto text-sm wrap-anywhere">
@@ -116,12 +120,15 @@ function Setup({
       ))}
       <Limits
         config={config}
+        workspace={!!w.selection.documents}
         onChange={(next) => {
           setConfig(next)
           setError('')
         }}
       />
-      <Estimate config={config} prompt={prompt} prices={w.prices} profile={profile} />
+      {!w.selection.documents && (
+        <Estimate config={config} prompt={prompt} prices={w.prices} profile={profile} />
+      )}
     </>
   )
 }
@@ -217,7 +224,9 @@ export default function CjkWorkbench({
                     <TabsTrigger
                       key={id}
                       value={id}
-                      disabled={w.busy || w.connecting || (id === 'results' && !run)}
+                      disabled={
+                        w.busy || w.connecting || w.selection.choosing || (id === 'results' && !run)
+                      }
                     >
                       {id === 'results' && running && <LoadingSpinner className="size-3" />}
                       {label}

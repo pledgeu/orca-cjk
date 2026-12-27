@@ -1,3 +1,4 @@
+import { canUseCjkChat, opensCjkChat } from '@/app-shell/cjk-workspace'
 import { isWorktreeRetiredByRemoval } from '../../../../../shared/worktree/removal/removal-visibility'
 import { signalWorkspaceActivation } from './workspace-activation-signal'
 import { runtimeEnvironmentIdOrLocalUnlessTwin } from '../ownership/worktree-runtime-owner'
@@ -79,6 +80,10 @@ function activateAndRevealWorktreeInternal(
   const hasActivationWork = Boolean(
     opts?.startup || opts?.setup || opts?.defaultTabs || opts?.issueCommand
   )
+  const chat = opensCjkChat(opts)
+  if (chat) {
+    opts = { ...opts, providesInitialSurface: true }
+  }
   const structuredChatTab =
     !activationProvidesInitialSurface(opts) &&
     !hasActivationWork &&
@@ -114,6 +119,9 @@ function activateAndRevealWorktreeInternal(
     return { refused: { reason: 'owned-by-other-window', failureNotified: true } }
   }
   signalWorkspaceActivation()
+  if (canUseCjkChat()) {
+    state.setCjkWorkbenchVisible(!chat)
+  }
   if (state.activeView !== 'terminal') {
     state.setActiveView('terminal')
   }
@@ -212,7 +220,9 @@ function activateAndRevealWorktreeInternal(
       startup: opts?.startup,
       agent: opts?.agent
     })
-  recordShownTabFocus(useAppStore.getState(), worktreeId, isPlainAlreadyActiveTerminal)
+  if (!chat) {
+    recordShownTabFocus(useAppStore.getState(), worktreeId, isPlainAlreadyActiveTerminal)
+  }
 
   return { opened: { primaryTabId, ...(startupAccepted ? { startupAccepted } : {}) } }
 }

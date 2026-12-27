@@ -36,6 +36,7 @@ export function Actions({
     return null
   }
   const authors = activeAuthors(config)
+  const { documents, choosing } = w.selection
   const participants = config.mode === 'single' ? authors : [...authors, config.editor]
   const recipients = Array.from(
     new Set(
@@ -57,10 +58,15 @@ export function Actions({
             {sensitivityLabels(t)[config.sensitivity ?? 'personal']}
           </span>{' '}
           ·{' '}
-          {t(
-            'orcaCjk.privacy',
-            'These gateways receive the task, assigned skills and any drafts or reviews needed for each step.'
-          )}{' '}
+          {documents
+            ? t(
+                'orcaCjk.documentPrivacy',
+                'This gateway sends the task, assigned skills and selected file names and contents to the first member’s model.'
+              )
+            : t(
+                'orcaCjk.privacy',
+                'These gateways receive the task, assigned skills and any drafts or reviews needed for each step.'
+              )}{' '}
           {recipients.join(' · ')}
         </p>
       )}
@@ -107,11 +113,16 @@ export function Actions({
         <div className="flex flex-wrap items-center gap-2">
           <div className="mr-auto">
             <p className={calls > config.maxCalls ? 'text-sm text-destructive' : 'text-sm'}>
-              {t(
-                'orcaCjk.plan',
-                'Authors {{members}} · Model IDs {{models}} · Planned requests {{calls}}',
-                { members: authorCount, models: modelCount, calls }
-              )}
+              {documents
+                ? t('orcaCjk.documentPlan', 'Files {{count}} · Up to {{calls}} requests', {
+                    count: documents.names.length,
+                    calls: config.maxCalls || '–'
+                  })
+                : t(
+                    'orcaCjk.plan',
+                    'Authors {{members}} · Model IDs {{models}} · Planned requests {{calls}}',
+                    { members: authorCount, models: modelCount, calls }
+                  )}
             </p>
             <p className="text-xs text-muted-foreground">
               {t(
@@ -123,16 +134,22 @@ export function Actions({
           <Button
             size="sm"
             variant="outline"
-            disabled={busy || connecting}
+            disabled={busy || connecting || choosing}
             onClick={() => void submit(false)}
           >
             {t('orcaCjk.save', 'Save setup')}
           </Button>
-          <Button size="sm" disabled={busy || connecting} onClick={() => void submit(true)}>
+          <Button
+            size="sm"
+            disabled={busy || connecting || choosing}
+            onClick={() => void submit(true)}
+          >
             {busy ? <LoadingSpinner /> : <Play />}
-            {config.mode === 'single'
-              ? t('orcaCjk.startSingle', 'Send')
-              : t('orcaCjk.start', 'Run team')}
+            {documents
+              ? t('orcaCjk.startDocuments', 'Send with documents')
+              : config.mode === 'single'
+                ? t('orcaCjk.startSingle', 'Send')
+                : t('orcaCjk.start', 'Run team')}
           </Button>
         </div>
       ) : null}

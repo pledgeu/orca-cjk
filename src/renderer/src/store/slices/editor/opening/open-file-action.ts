@@ -1,3 +1,4 @@
+import { selectCjkChat } from '@/app-shell/cjk-workspace'
 import { editorPlacementIntent } from '../tabs/editor-placement-intent'
 import { openWorkspaceEditorItem } from '../tabs/workspace-editor-item'
 import { editorTabContentTypeForMode } from '../tabs/editor-tab-content-type'
@@ -60,6 +61,13 @@ export function createOpenFileAction(
     ) {
       intent.finish(null)
       return { fileId: scratch.editorItemFileId, result: null }
+    }
+    if (
+      options?.selection !== 'none' &&
+      get().activeWorktreeId === editorItemWorktreeId &&
+      selectCjkChat(get())
+    ) {
+      get().setCjkWorkbenchVisible(true)
     }
     const editorItemViewStateId =
       intent.finish(() =>

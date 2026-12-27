@@ -1,3 +1,4 @@
+import { selectCjkChat } from '@/app-shell/cjk-workspace'
 import type { TabSplitTarget } from '../../../slices/tabs/tabs-slice-contract'
 import { FLOATING_TERMINAL_WORKTREE_ID } from '../../../../../../shared/workspace/identity/floating-workspace-id'
 import { parseWorkspaceKey } from '../../../../../../shared/workspace/identity/workspace-scope'
@@ -17,6 +18,9 @@ export function createActiveWorkspaceTerminalActions(
     openNewTerminalTabInActiveWorkspace: async (groupId) => {
       const worktreeId = get().activeWorktreeId
       if (worktreeId) {
+        if (selectCjkChat(get())) {
+          get().setCjkWorkbenchVisible(true)
+        }
         await openNewTerminalTabInWorkspace(get, worktreeId, groupId)
       }
     }

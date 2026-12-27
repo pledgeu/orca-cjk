@@ -2,7 +2,7 @@ import React from 'react'
 import { getAgentLabel } from '@/lib/agent-catalog/agent-catalog'
 import { listedAgentIds } from '../../../../../shared/agent-launch/picker/agent-launch-picker-listing'
 import { agentPickerEntriesFromRows } from '../../../../../shared/agent-launch/picker/agent-launch-picker'
-import { ChevronDown, Settings2 } from 'lucide-react'
+import { ChevronDown, MessageSquareText, Settings2 } from 'lucide-react'
 import { AgentLaunchPicker } from '@/components/agent/AgentLaunchPicker'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
@@ -13,6 +13,7 @@ import type { NewWorkspaceComposerCardProps } from './new-workspace-composer-car
 type NewWorkspaceComposerAgentSectionProps = Pick<
   NewWorkspaceComposerCardProps,
   | 'quickAgent'
+  | 'defaultChat'
   | 'agentSurfaceRows'
   | 'agentPickerDraft'
   | 'agentSetupDisabled'
@@ -32,6 +33,7 @@ type NewWorkspaceComposerAgentSectionProps = Pick<
 
 export function NewWorkspaceComposerAgentSection({
   quickAgent,
+  defaultChat,
   agentSurfaceRows,
   detectedAgentIds,
   disabledTuiAgents,
@@ -106,6 +108,8 @@ export function NewWorkspaceComposerAgentSection({
           getPendingEntries={pending ? getPendingEntries : undefined}
           setupDisabled={agentSetupDisabled}
           onTriggerEnter={createDisabled ? undefined : onCreate}
+          triggerLabel={defaultChat ? t('orcaCjk.newChat', 'New chat') : undefined}
+          triggerIcon={defaultChat ? <MessageSquareText className="size-3.5" /> : undefined}
           emptyLabel={t('auto.components.agent.AgentCombobox.986f946354', 'Blank Terminal')}
           defaultAgent={defaultTuiAgent}
           onSetDefault={onSetDefaultAgent}

@@ -1,5 +1,6 @@
 import cjkIcon from '../../../../resources/cjk.png'
 import upstreamLogo from '../../../../resources/logo.svg'
+import { isCjkDesktop } from './cjk-workspace'
 
-export const isCjkDesktop = import.meta.env.DEV && import.meta.env.RENDERER_VITE_CJK_DESKTOP === '1'
+export { isCjkDesktop }
 export const desktopLogo = isCjkDesktop ? cjkIcon : upstreamLogo

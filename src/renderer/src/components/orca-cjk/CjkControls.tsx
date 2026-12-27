@@ -1,4 +1,8 @@
 import { useState } from 'react'
+import { Copy, FolderOpen } from 'lucide-react'
+import { getLocalPathOpenOwnerForRoute } from '@/lib/files/os-open/local-path-open-guard'
+import { revealInFileManager } from '@/lib/files/os-open/reveal-in-file-manager'
+import { useClipboardTextCopyFeedback } from '@/hooks/clipboard/use-clipboard-text-copy-feedback'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -23,6 +27,44 @@ export function actionError(t: Translate, error: unknown): string {
   return stripIpcInvokeWrapper(
     error,
     t('orcaCjk.actionError', 'The operation failed. Check your local settings.')
+  )
+}
+
+export function CopyText({ text, label }: { text: string; label: string }): React.JSX.Element {
+  const t = useTranslate()
+  const { copyText, status } = useClipboardTextCopyFeedback(text)
+  return (
+    <Button size="toolbar" variant="ghost" onClick={() => void copyText()}>
+      <Copy />
+      {status === 'copied'
+        ? t('orcaCjk.copied', 'Copied')
+        : status === 'failed'
+          ? t('orcaCjk.copyFailed', 'Copy failed')
+          : label}
+    </Button>
+  )
+}
+
+export function OutputDirectory({ path }: { path: string }): React.JSX.Element {
+  const t = useTranslate()
+  return (
+    <div className="space-y-1">
+      <div className="flex flex-wrap items-center gap-1">
+        <h3 className="mr-auto text-sm font-semibold">
+          {t('orcaCjk.outputDirectory', 'Saved and verified on disk')}
+        </h3>
+        <Button
+          size="toolbar"
+          variant="outline"
+          onClick={() => void revealInFileManager(path, getLocalPathOpenOwnerForRoute({}))}
+        >
+          <FolderOpen />
+          {t('orcaCjk.showInFolder', 'Show in folder')}
+        </Button>
+        <CopyText text={path} label={t('orcaCjk.copyDirectory', 'Copy path')} />
+      </div>
+      <p className="font-mono text-xs select-text wrap-anywhere">{path}</p>
+    </div>
   )
 }
 

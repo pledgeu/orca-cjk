@@ -1,6 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto'
 import type { CjkConnection, CjkRequest, CjkRun, CjkSkill } from '#shared/orca-cjk'
 import { priceCjkRun } from '#shared/orca-cjk-cost'
+import { loadConversation } from './conversation'
+import type { WorkspaceDocuments } from '../../runtime/harness/workspace/documents'
+import { createWorkspaceJob } from '../../runtime/harness/workspace/job'
 import { createCollaboration } from '../../runtime/harness/collaboration'
 import type { Retry } from '../../runtime/harness/collaboration-plan'
 import type { RunLedger } from '../../runtime/harness/ledger/run-ledger'
@@ -60,6 +63,8 @@ export class CjkRuns {
     const step = source?.steps.find((s) => s.seq === seq)
     if (
       !source?.retryable ||
+      source.workspace ||
+      source.workspaceId ||
       !snapshot ||
       !source.prompt ||
       !step ||
@@ -97,10 +102,17 @@ export class CjkRuns {
     )
   }
 
-  async start(input: CjkRequest, retry?: Retry): Promise<CjkRun> {
+  async start(input: CjkRequest, retry?: Retry, documents?: WorkspaceDocuments): Promise<CjkRun> {
     this.ensureIdle()
     const config = parseConfig(input)
-    const prompt = input.prompt
+    const { prompt, workspaceId, parentId } = input
+    if (
+      (input.documentsId !== undefined) !== Boolean(documents) ||
+      ((documents || workspaceId !== undefined || parentId !== undefined) &&
+        (retry || config.mode !== 'single'))
+    ) {
+      throw new Error('请使用单模型发起新的对话或文档任务。')
+    }
     if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 64_000) {
       throw new Error('请填写任务，最多 64,000 字符。')
     }
@@ -121,12 +133,25 @@ export class CjkRuns {
     if (retry && connectionDigest !== retry.source.connectionDigest) {
       throw new Error('原连接已变更，请重新创建任务。')
     }
+    const history = await loadConversation(
+      this.ledger,
+      input,
+      connectionDigest,
+      config.saveBodies !== false
+    )
     const prices = await this.prices.list()
     const id = randomUUID()
     const promptDigest = digest(prompt)
     const publish = async (state: CjkRun) => {
       const run = priceCjkRun(
-        { ...state, connectionDigest, promptDigest, retryable: config.saveBodies !== false },
+        {
+          ...state,
+          workspaceId,
+          parentId,
+          connectionDigest,
+          promptDigest,
+          retryable: !workspaceId && !documents && config.saveBodies !== false
+        },
         prices
       )
       this.latest = run
@@ -139,8 +164,11 @@ export class CjkRuns {
         sendToAllFullWindows('orcaCjk:progress', run)
       }
     }
-    const job = createCollaboration(id, connections, { ...config, prompt }, publish, retry)
-    if (!retry && config.sensitivity !== 'sensitive') {
+    const request = { ...config, prompt }
+    const job = documents
+      ? createWorkspaceJob(id, connections, request, publish, documents, history)
+      : createCollaboration(id, connections, request, publish, retry, history)
+    if (!workspaceId && !retry && config.sensitivity !== 'sensitive') {
       await this.profile.saveConfig(config)
     }
     this.active = job

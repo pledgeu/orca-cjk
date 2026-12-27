@@ -1,3 +1,4 @@
+import { canUseCjkChat } from '@/app-shell/cjk-workspace'
 import { useAppStore } from '@/store'
 import { readRuntimeStatuses } from '@/store/slices/runtime-status/views/runtime-status-owner'
 import { resolveWorktreeExecutionHostPlatform } from '@/runtime/hosts/platform/execution-host-facts'
@@ -43,6 +44,7 @@ export function shouldSeedDefaultSurface(
   hasPersistedTerminalState = false
 ): boolean {
   return (
+    !canUseCjkChat() &&
     shouldAutoCreateInitialTerminal(renderableTabCount, hasPersistedTerminalState) &&
     !hasSplitLandingGroup(useAppStore.getState(), worktreeId) &&
     !awaitsWorktreeDeleteRetry(worktreeId)

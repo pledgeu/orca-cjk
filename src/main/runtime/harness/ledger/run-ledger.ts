@@ -183,12 +183,16 @@ export class RunLedger {
     return newest?.status === 'interrupted' ? newest.id : undefined
   }
 
-  async history(query?: { limit?: number; before?: string }) {
+  async history(query?: { limit?: number; before?: string; workspaceId?: string }) {
     await this.expire()
-    const all = Array.from(this.index.values(), (v) => v.summary).sort(
-      (a, b) =>
-        Number(b.pinned) - Number(a.pinned) || b.createdAt - a.createdAt || b.id.localeCompare(a.id)
-    )
+    const all = Array.from(this.index.values(), (v) => v.summary)
+      .filter((run) => query?.workspaceId === undefined || run.workspaceId === query.workspaceId)
+      .sort(
+        (a, b) =>
+          Number(b.pinned) - Number(a.pinned) ||
+          b.createdAt - a.createdAt ||
+          b.id.localeCompare(a.id)
+      )
     const start = query?.before ? all.findIndex((r) => r.id === query.before) + 1 : 0
     const limit = Math.min(200, Math.max(1, query?.limit ?? 50))
     return all.slice(start, start + limit)

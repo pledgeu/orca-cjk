@@ -14,6 +14,7 @@ import { useTranslate } from '@/i18n/use-translate'
 import { stripIpcInvokeWrapper } from '@/runtime/errors/ipc-invoke-wrapper'
 import { activeAuthors, initialConfig } from './CjkTeam'
 import { actionError } from './CjkControls'
+import { MIN_DOCUMENT_CALLS, useCjkDocuments } from './CjkDocuments'
 import { changedSkills } from './CjkSkills'
 
 function newest(previous: CjkRun | null, next: CjkRun): CjkRun {
@@ -162,10 +163,12 @@ export function useCjkWorkbench(api: OrcaCjkApi, open: boolean) {
   const [connecting, setConnecting] = useState(false)
   const [busy, setBusy] = useState(false)
   const [attempted, setAttempted] = useState(false)
+  const selection = useCjkDocuments(api, open && config.mode === 'single' && !running, setError)
+  const { documents } = selection
   const authors = activeAuthors(config)
   const participants = config.mode === 'single' ? authors : [...authors, config.editor]
   const modelCount = new Set(participants.map((m) => m.model.trim()).filter(Boolean)).size
-  const calls = cjkPlannedCalls(config)
+  const calls = documents ? MIN_DOCUMENT_CALLS : cjkPlannedCalls(config)
   function changes(skills: CjkSkill[]) {
     return changedSkills(config, skills).filter(
       ({ saved, key }) =>
@@ -180,7 +183,7 @@ export function useCjkWorkbench(api: OrcaCjkApi, open: boolean) {
     setError('')
   }
   async function submit(start: boolean): Promise<void> {
-    if (!profile || busy || connecting || running) {
+    if (!profile || busy || connecting || running || selection.choosing) {
       return
     }
     setError('')
@@ -213,11 +216,17 @@ export function useCjkWorkbench(api: OrcaCjkApi, open: boolean) {
       }
       if (calls > config.maxCalls) {
         setError(
-          t(
-            'orcaCjk.overBudget',
-            'This run requires {{calls}} requests. Increase the request limit or adjust the team.',
-            { calls }
-          )
+          documents
+            ? t(
+                'orcaCjk.documentBudget',
+                'In Advanced, raise the request limit to at least {{calls}}.',
+                { calls }
+              )
+            : t(
+                'orcaCjk.overBudget',
+                'This run requires {{calls}} requests. Increase the request limit or adjust the team.',
+                { calls }
+              )
         )
         return
       }
@@ -239,14 +248,22 @@ export function useCjkWorkbench(api: OrcaCjkApi, open: boolean) {
           return
         }
       }
-      showRun(await api.start({ ...config, prompt }))
+      if (documents) {
+        try {
+          showRun(await api.start({ ...config, prompt, documentsId: documents.id, stream: false }))
+        } finally {
+          selection.clear()
+        }
+      } else {
+        showRun(await api.start({ ...config, prompt }))
+      }
     } else {
       await api.saveConfig(config)
       toast.success(t('orcaCjk.saved', 'Saved members and skills on this device'))
     }
   }
   async function retry(source: CjkRun, step: CjkStep): Promise<void> {
-    if (running || busy || connecting) {
+    if (running || busy || connecting || source.workspace) {
       return
     }
     setBusy(true)
@@ -268,6 +285,7 @@ export function useCjkWorkbench(api: OrcaCjkApi, open: boolean) {
 
   return {
     ...data,
+    selection,
     prompt,
     setPrompt,
     changes: changes(library),

@@ -25,7 +25,8 @@ export type SubmitFolderWorkspaceCreateParams = {
   linkedWorkItem: LinkedWorkItemSummary | null
   linkedTaskSourceContext?: TaskSourceContext | null
   note: string
-  quickAgent: TuiAgent | null
+  /** Undefined leaves the surface to the workspace, null requests a blank terminal. */
+  quickAgent: TuiAgent | null | undefined
   launchChoice?: AgentLaunchChoice
   legacyLaunchInputs?: AgentLaunchInputViews
   launchInputs?: AgentLaunchInputViews

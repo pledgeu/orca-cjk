@@ -182,7 +182,7 @@ export function useFolderSubmitOrchestration(input: FolderSubmitOrchestrationInp
           linkedWorkItem: submitLinkedWorkItem,
           linkedTaskSourceContext: taskSourceContext,
           note,
-          quickAgent: agent,
+          quickAgent: options?.blankSurface === 'chat' ? undefined : agent,
           launchChoice: options?.launchChoice,
           launchInputs: options?.launchInputs,
           legacyLaunchInputs: options?.legacyLaunchInputs,

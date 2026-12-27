@@ -59,7 +59,17 @@ export function exportCjkRun(source: CjkRun, format: 'markdown' | 'csv' | 'json'
   const data = JSON.stringify(
     source,
     (key, value: unknown) => {
-      if (['connectionDigest', 'apiKey', 'content', 'sealed', 'baseUrl'].includes(key)) {
+      if (
+        [
+          'connectionDigest',
+          'apiKey',
+          'content',
+          'sealed',
+          'baseUrl',
+          'workspaceId',
+          'outputDirectory'
+        ].includes(key)
+      ) {
         return undefined
       }
       return typeof value === 'string' ? redact(value) : value

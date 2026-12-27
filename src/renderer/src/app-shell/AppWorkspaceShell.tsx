@@ -1,3 +1,4 @@
+import { useLatchedOpen } from './root-surfaces/use-latched-open'
 import { appStoreActions } from '@/store/actions'
 import { memo, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { lazyWithLocalRetry, lazyWithRetry as lazy } from '@/app-shell/startup/lazy-with-retry'
@@ -31,6 +32,7 @@ import type { FloatingWorkspacePanelState } from '../components/floating-termina
 // Skips the shell render each workspace switch causes; its props only change on toggle.
 const MemoFloatingTerminalToggleButton = memo(FloatingTerminalToggleButton)
 
+const CjkWorkspacePage = lazy(() => import('./CjkWorkspacePage'))
 const Landing = lazy(() => import('../components/onboarding/landing/Landing'))
 const WorktreeCreationPanel = lazy(
   () => import('../components/worktree-creation/WorktreeCreationPanel')
@@ -119,8 +121,10 @@ function SkillsPageRoute(): React.JSX.Element | null {
 
 function ActivePage({ layout }: { layout: AppChromeLayout }): React.JSX.Element {
   const { activeView, activePendingCreationId, creationLayoutActive } = layout
+  const mountCjkChat = useLatchedOpen(layout.cjkChatVisible)
   return (
     <>
+      {mountCjkChat && <CjkWorkspacePage visible={layout.cjkChatVisible} />}
       {activeView === 'settings' ? <Settings /> : null}
       {activeView === 'skills' ? <SkillsPageRoute /> : null}
       {activeView === 'artifacts' ? <ArtifactsPage /> : null}
@@ -340,6 +344,7 @@ export function AppWorkspaceShell(props: {
         {/* Why: outside the content column so the parked launcher stays above the right sidebar too; hide while Settings is shown (unless open) so it never covers Settings switches. */}
         {floatingWorkspace.showToggleButton &&
         !capturingPluginShot &&
+        !layout.cjkChatVisible &&
         (layout.activeView !== 'settings' || floatingWorkspace.open) ? (
           <MemoFloatingTerminalToggleButton
             open={floatingWorkspace.open}

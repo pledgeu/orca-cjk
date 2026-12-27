@@ -36,7 +36,8 @@ export type CjkConfig = {
   sensitivity?: 'public' | 'personal' | 'sensitive'
 }
 
-export type CjkRequest = CjkConfig & { prompt: string }
+type Conversation = { workspaceId?: string; parentId?: string }
+export type CjkRequest = CjkConfig & Conversation & { prompt: string; documentsId?: string }
 export type CjkConnection = { baseUrl: string; apiKey: string }
 export type ModelInfo = {
   id: string
@@ -105,7 +106,7 @@ export type CjkStep = {
 }
 
 export type CjkSnapshot = Omit<CjkConfig, 'skills'> & { skills: Omit<CjkSkill, 'content'>[] }
-export type CjkRun = {
+export type CjkRun = Conversation & {
   id: string
   seq: number
   mode: CjkConfig['mode']
@@ -121,6 +122,8 @@ export type CjkRun = {
   promptDigest?: string
   connectionDigest?: string
   prompt?: string
+  workspace?: boolean
+  outputDirectory?: string
   retryable?: boolean
   costEstimate?: number
   currency?: string
@@ -129,7 +132,7 @@ export type CjkRun = {
   errorCode?: string
   error?: string
 }
-export type CjkRunSummary = {
+export type CjkRunSummary = Conversation & {
   id: string
   createdAt: number
   mode: CjkConfig['mode']
@@ -171,11 +174,17 @@ export type OrcaCjkApi = {
   disconnect(keyId?: string): Promise<CjkProfile>
   models(keyId?: string, refresh?: boolean): Promise<ModelInfo[]>
   saveConfig(config: CjkConfig): Promise<void>
+  chooseDocuments(): Promise<{ id: string; names: string[] } | null>
+  clearDocuments(id: string): Promise<void>
   start(request: CjkRequest): Promise<CjkRun>
   current(): Promise<CjkRun | null>
   cancel(runId: string, memberId?: string): Promise<void>
   onProgress(callback: (run: CjkRun) => void): () => void
-  history(query?: { limit?: number; before?: string }): Promise<CjkRunSummary[]>
+  history(query?: {
+    limit?: number
+    before?: string
+    workspaceId?: string
+  }): Promise<CjkRunSummary[]>
   getRun(id: string): Promise<CjkRun | null>
   deleteRun(id: string): Promise<void>
   pinRun(id: string, pinned: boolean): Promise<void>

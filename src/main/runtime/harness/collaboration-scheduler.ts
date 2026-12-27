@@ -5,6 +5,7 @@ import type { ChatResult } from './gateway-response'
 
 type Assignment = {
   messages: ChatMessage[]
+  receive?: (text: string) => string
   parse?: (text: string) => CjkStep['reviews']
 }
 
@@ -102,7 +103,7 @@ export function createScheduler(
         block(step, 'budget', '已达到本轮请求上限。')
         return
       }
-      const { messages, parse } = assign(step)
+      const { messages, parse, receive } = assign(step)
       step.startedAt = Date.now()
       step.status = 'running'
       state.attempted++
@@ -132,7 +133,7 @@ export function createScheduler(
           }
         },
         onText(text) {
-          if (step.status === 'running') {
+          if (!receive && step.status === 'running') {
             step.text = text
             void publish()
           }
@@ -140,6 +141,9 @@ export function createScheduler(
       })
       if (signal.aborted) {
         return
+      }
+      if (receive && result.text) {
+        result.text = result.error ? undefined : receive(result.text)
       }
       finishStep(step, result, parse)
     } catch (error) {

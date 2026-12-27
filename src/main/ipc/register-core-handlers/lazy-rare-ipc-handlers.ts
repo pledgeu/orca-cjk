@@ -44,6 +44,8 @@ export function registerLazyRareIpcHandlers(store: Store): void {
       'orcaCjk:disconnect',
       'orcaCjk:models',
       'orcaCjk:saveConfig',
+      'orcaCjk:chooseDocuments',
+      'orcaCjk:clearDocuments',
       'orcaCjk:start',
       'orcaCjk:current',
       'orcaCjk:cancel',

@@ -1,3 +1,4 @@
+import { selectCjkChat } from '@/app-shell/cjk-workspace'
 import { shouldPreserveEditableFocus } from '@/lib/text-input/focus/editable-focus-preservation'
 import { useAppStore } from '@/store/index'
 import { focusRuntimeTerminalSurface } from '@/runtime/hosted-terminals/mounted-surfaces/mounted-terminal-tab-registry'
@@ -14,6 +15,7 @@ export function queueWorkspaceActivationTerminalFocus(
   const initial = useAppStore.getState()
   if (
     !activation ||
+    selectCjkChat(initial) ||
     initial.activeWorktreeId !== worktreeId ||
     initial.activeView !== 'terminal' ||
     initial.activeTabType !== 'terminal'
@@ -47,6 +49,7 @@ export function queueWorkspaceActivationTerminalFocus(
     frameId = null
     const state = useAppStore.getState()
     if (
+      selectCjkChat(state) ||
       state.activeWorktreeId !== worktreeId ||
       state.activeWorkspaceExecutionHostId !== executionHostId ||
       state.activeView !== 'terminal' ||

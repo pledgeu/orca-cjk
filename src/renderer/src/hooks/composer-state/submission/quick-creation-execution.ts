@@ -215,6 +215,7 @@ export function useQuickCreationExecution(input: QuickCreationExecutionInput) {
         pushTarget: submitPushTarget,
         agent,
         ...launch,
+        ...(options?.blankSurface === 'terminal' ? { requestedSurface: 'terminal' as const } : {}),
         launchInputs: options?.launchInputs,
         legacyLaunchInputs: options?.legacyLaunchInputs,
         creationStartup: quickStartup.creationStartup,

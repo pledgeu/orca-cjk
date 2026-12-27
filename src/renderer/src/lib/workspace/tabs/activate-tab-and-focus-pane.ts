@@ -1,3 +1,5 @@
+import { selectCjkChat } from '@/app-shell/cjk-workspace'
+import { appStoreActions } from '@/store/actions'
 import { useAppStore } from '@/store/index'
 import { resolveActiveTabOwnerWorktreeId } from '@/store/terminals/ownership/active-tab-owner-worktree'
 import { endSidebarListKeyboardNavigation } from '@/lib/text-input/focus/editable-focus-preservation'
@@ -25,10 +27,12 @@ export function activateTabAndFocusPane(
   const { setActiveTab, setActiveTabType, tabsByWorktree, activeWorktreeId } =
     useAppStore.getState()
   // Reveal Terminal for tab-only activation, scoped to its owner so a late reveal cannot change another workspace’s surface.
-  setActiveTabType(
-    'terminal',
+  const owner =
     resolveActiveTabOwnerWorktreeId(tabsByWorktree, activeWorktreeId, tabId) ?? activeWorktreeId
-  )
+  if (owner === activeWorktreeId && selectCjkChat(useAppStore.getState())) {
+    appStoreActions.setCjkWorkbenchVisible(true)
+  }
+  setActiveTabType('terminal', owner)
   setActiveTab(tabId)
   cancelPendingFocusPaneFrame()
   if (leafId === null) {

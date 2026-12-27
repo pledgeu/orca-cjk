@@ -1,3 +1,4 @@
+import { canUseCjkChat } from '@/app-shell/cjk-workspace'
 import { useAppStore } from '@/store/index'
 import type { ExecutionHostId } from '../../../../../shared/execution-host/execution-host'
 import type { WorktreeDefaultTabsLaunch } from '../../../../../shared/worktree/creation/launch-types'
@@ -28,7 +29,15 @@ export function prepareCreatedWorktreeActivation({
   const onCreationHost = executionHostId ? { executionHostId } : {}
   let primaryTabId: string | null = null
   const instantFolder = isInstantFolderWorktreeCreation(useAppStore.getState(), request)
-  if (instantFolder) {
+  if (
+    instantFolder &&
+    (!canUseCjkChat() ||
+      result.setup ||
+      request.issueCommand ||
+      windowStartup.startup ||
+      defaultTabs?.tabs.length ||
+      request.requestedSurface === 'terminal')
+  ) {
     // Metadata is not a destination surface; build the selected ordinary tabs before navigation.
     primaryTabId = ensureWorktreeHasInitialTerminal(
       useAppStore.getState(),
@@ -50,7 +59,10 @@ export function prepareCreatedWorktreeActivation({
     options: {
       sidebarRevealBehavior: 'auto',
       ...onCreationHost,
-      ...(windowStartup.agent !== null ? { agent: windowStartup.agent } : {}),
+      ...(windowStartup.agent !== null ||
+      (request.requestedSurface === 'terminal' && canUseCjkChat())
+        ? { agent: windowStartup.agent }
+        : {}),
       ...(primaryTabId
         ? { worktreeCreationId: creationId, providesInitialSurface: true }
         : {

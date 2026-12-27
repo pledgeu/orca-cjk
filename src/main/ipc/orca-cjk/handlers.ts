@@ -1,3 +1,6 @@
+import { randomUUID } from 'node:crypto'
+import { dialog } from 'electron'
+import { openDocuments, type WorkspaceDocuments } from '../../runtime/harness/workspace/documents'
 import type { OrcaCjkApi } from '#shared/orca-cjk'
 import { runKeyedSerializedOperation } from '#shared/concurrency/keyed-serialized-operations'
 import type { Store } from '../../persistence/loading-store/store'
@@ -65,7 +68,37 @@ export function registerCjkHandlers(ipc: IpcHandleRegistrar, store: Store): void
   })
   handle('models', (keyId, refresh) => profile.models(keyId, refresh), 'models')
   handle('saveConfig', (config) => profile.saveConfig(config))
-  handle('start', (input) => runs.start(input))
+  let selection: { id: string; documents: WorkspaceDocuments } | undefined
+  handle('chooseDocuments', async () => {
+    runs.ensureIdle()
+    const { canceled, filePaths } = await dialog.showOpenDialog({
+      properties: ['openFile', 'multiSelections'],
+      filters: [{ name: 'Documents', extensions: ['md', 'txt', 'csv', 'json'] }]
+    })
+    if (canceled || !filePaths.length) {
+      return null
+    }
+    const documents = await openDocuments(filePaths)
+    const id = randomUUID()
+    selection = { id, documents }
+    return { id, names: documents.names }
+  })
+  handle('clearDocuments', (id) => {
+    if (selection?.id === id) {
+      selection = undefined
+    }
+  })
+  handle('start', (input) => {
+    if (input.documentsId === undefined) {
+      return runs.start(input)
+    }
+    if (!selection || input.documentsId !== selection.id) {
+      throw new Error('请重新选择本次任务的文档。')
+    }
+    const { documents } = selection
+    selection = undefined
+    return runs.start(input, undefined, documents)
+  })
   handle('current', () => runs.current())
   handle('cancel', (id, memberId) => runs.cancel(id, memberId), 'cancel')
   handle('history', (query) => ledger.history(query))

@@ -1,3 +1,4 @@
+import { canUseCjkChat } from '@/app-shell/cjk-workspace'
 import { hasComposerModalUnsavedDraft, type ComposerModalData } from './composer-modal-data'
 import { reopenedBaseBranch } from './reopened-base-branch'
 import { useComposerSubmitShortcut } from './use-composer-submit-shortcut'
@@ -195,13 +196,19 @@ function QuickTabBody({
   // Derived, never stored: a fallback must not erase the pick.
   const { quickAgent } = resolveQuickWorkspaceAgentSelection({
     quickAgentOverride,
-    preferredQuickAgent,
+    preferredQuickAgent: canUseCjkChat() ? null : preferredQuickAgent,
     detectedAgentIds: cardProps.detectedAgentIds,
     offeredAgentIds,
     keepUnavailableOverride:
       pickedForTarget || Boolean(quickAgentOverride && choicePending(quickAgentOverride)),
     disabledTuiAgents: hostDisabled
   })
+  const blankSurface =
+    canUseCjkChat() && quickAgent === null
+      ? quickAgentOverride === null
+        ? 'terminal'
+        : 'chat'
+      : undefined
   const chipAgentIds =
     offeredAgentIds &&
     new Set([...offeredAgentIds, ...(quickAgent && choicePending(quickAgent) ? [quickAgent] : [])])
@@ -234,6 +241,7 @@ function QuickTabBody({
     await submitQuick(quickAgent, {
       // Blank Terminal is the setup-only create: no agent, and no extra shell beside setup.
       setupOnly: quickAgent === null,
+      blankSurface,
       launchChoice: launchSelection.choice,
       onLegacyPreparationFailure: (error) => {
         if (isSubmissionCancelled()) {
@@ -275,6 +283,7 @@ function QuickTabBody({
   }, [
     composerRef,
     createDisabled,
+    blankSurface,
     quickAgent,
     launchSelection.choice,
     submitQuick,
@@ -344,6 +353,7 @@ function QuickTabBody({
         onComposerNodeChange={onComposerNodeChange}
         nameInputRef={nameInputRef}
         quickAgent={quickAgent}
+        defaultChat={blankSurface === 'chat'}
         agentPickerDraft={pickerDraft}
         {...agentPreferences}
         agentSetupDisabled={

@@ -1,3 +1,4 @@
+import { canUseCjkChat } from '@/app-shell/cjk-workspace'
 import { useAppStore } from '../../../store/index'
 import { isFrameDrawnServerWorkspace } from '../frame-drawn/frame-drawn-server-workspace-set'
 import { isWebRuntimeInitialTerminalBootstrapInFlight } from './web-runtime-initial-terminal-bootstrap'
@@ -45,7 +46,7 @@ export function createInitialTerminalSeeder(
   const decide = (event: SessionTabsStreamEvent, firstHostAnswer: boolean): boolean => {
     // A frame-drawn workspace's tabs are not the mirror's to create.
     // Interim: seeding stays only for servers without `layout.remoteClient.v1`.
-    if (isFrameDrawnServerWorkspace(environmentId, worktreeId)) {
+    if (canUseCjkChat() || isFrameDrawnServerWorkspace(environmentId, worktreeId)) {
       return false
     }
     // Looking at a teammate's workspace is never its first open.

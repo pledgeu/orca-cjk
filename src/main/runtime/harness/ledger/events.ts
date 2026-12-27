@@ -26,10 +26,17 @@ function persistedStep(step: CjkStep, keep: boolean): CjkStep {
 }
 
 export function withoutBodies(run: CjkRun): CjkRun {
-  const { prompt: _prompt, answer: _answer, ...meta } = run
+  const {
+    prompt: _prompt,
+    answer: _answer,
+    outputDirectory: _directory,
+    workspaceId: _workspaceId,
+    ...meta
+  } = run
   const config = run.snapshot
   return {
     ...meta,
+    error: run.workspace && run.errorCode === 'missing_input' ? '需要补充资料。' : run.error,
     retryable: false,
     steps: run.steps.map((s) => persistedStep(s, false)),
     snapshot: config
@@ -173,10 +180,12 @@ export function summarizeRun(run: CjkRun): CjkRunSummary {
   return {
     id: run.id,
     createdAt: run.startedAt,
+    workspaceId: run.workspaceId,
+    parentId: run.parentId,
     mode: run.mode,
     status: run.status,
     callsAttempted: run.attempted,
-    memberCount: run.steps.filter((s) => s.stage === 'draft').length,
+    memberCount: run.workspace ? 1 : run.steps.filter((s) => s.stage === 'draft').length,
     pinned: !!run.pinned,
     usage,
     costEstimate: run.costEstimate,

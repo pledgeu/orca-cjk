@@ -1,13 +1,12 @@
 import { useState } from 'react'
-import { Copy, ChevronRight, Square } from 'lucide-react'
+import { ChevronRight, Square } from 'lucide-react'
 import type { CjkRun, CjkStep, PriceEntry } from '#shared/orca-cjk'
 import { cjkCost } from '#shared/orca-cjk-cost'
-import { useClipboardTextCopyFeedback } from '@/hooks/clipboard/use-clipboard-text-copy-feedback'
 import { Button } from '@/components/ui/button'
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
 import { useIntlLocale, useTranslate, type Translate } from '@/i18n/use-translate'
 import { RunUsage } from './CjkRunUsage'
-import { Choice, Confirm } from './CjkControls'
+import { Choice, Confirm, CopyText, OutputDirectory } from './CjkControls'
 import { costText } from './CjkPrices'
 import {
   interruptedText,
@@ -36,23 +35,6 @@ function usageText(step: CjkStep, t: Translate): string {
     (usage.cached !== undefined
       ? ` · ${t('orcaCjk.cachedUsage', 'Cached {{tokens}}', { tokens: usage.cached })}`
       : '')
-  )
-}
-
-function CopyText({ text, answer = false }: { text: string; answer?: boolean }): React.JSX.Element {
-  const t = useTranslate()
-  const { copyText, status } = useClipboardTextCopyFeedback(text)
-  return (
-    <Button size="toolbar" variant="ghost" onClick={() => void copyText()}>
-      <Copy />
-      {status === 'copied'
-        ? t('orcaCjk.copied', 'Copied')
-        : status === 'failed'
-          ? t('orcaCjk.copyFailed', 'Copy failed')
-          : answer
-            ? t('orcaCjk.copy', 'Copy answer')
-            : t('orcaCjk.copyStep', 'Copy reply')}
-    </Button>
   )
 }
 
@@ -187,11 +169,12 @@ export function Results({
           </p>
         )
       )}
+      {run.outputDirectory && <OutputDirectory path={run.outputDirectory} />}
       {run.answer && (
         <div className="space-y-2">
           <div className="flex items-center justify-between gap-2">
             <h3 className="text-sm font-semibold">{t('orcaCjk.answer', 'Final answer')}</h3>
-            <CopyText text={run.answer} answer />
+            <CopyText text={run.answer} label={t('orcaCjk.copy', 'Copy answer')} />
           </div>
           <div
             className="select-text whitespace-pre-wrap wrap-anywhere text-sm leading-relaxed"
@@ -201,35 +184,46 @@ export function Results({
           </div>
         </div>
       )}
-      {drafts.length > 1 && <Compare drafts={drafts} name={name} />}
+      {!run.workspace && drafts.length > 1 && <Compare drafts={drafts} name={name} />}
       <div className="space-y-2">
         <div className="flex flex-wrap items-center gap-2">
           <h3 className="mr-auto text-sm font-medium">{t('orcaCjk.steps', 'Run details')}</h3>
           <span role="status" className="text-xs text-muted-foreground">
-            {t('orcaCjk.counts', 'Planned {{planned}} · Attempted {{attempted}} · Sent {{sent}}', {
-              planned: run.planned,
-              attempted: run.attempted,
-              sent: run.calls
-            })}
+            {run.workspace
+              ? t('orcaCjk.documentCounts', 'Attempted {{attempted}} · Sent {{sent}}', {
+                  attempted: run.attempted,
+                  sent: run.calls
+                })
+              : t(
+                  'orcaCjk.counts',
+                  'Planned {{planned}} · Attempted {{attempted}} · Sent {{sent}}',
+                  {
+                    planned: run.planned,
+                    attempted: run.attempted,
+                    sent: run.calls
+                  }
+                )}
           </span>
         </div>
         <div className="divide-y rounded-lg border">
-          {run.steps.map((step) => {
+          {run.steps.map((step, index) => {
             const pending = step.status === 'running' || step.status === 'queued'
             const error = stepError(t, step)
             const show =
               !!error ||
               step.status === 'needs_repair' ||
               step.status === 'unknown' ||
-              (pending && !!step.text)
+              (!!step.text && (pending || (run.workspace && step.text !== run.answer)))
             return (
               <div key={step.id} className="flex items-start gap-1 px-3 py-2">
                 <details className="group min-w-0 flex-1" open={show}>
                   <summary className="flex min-h-7 cursor-pointer list-none flex-wrap items-center gap-x-2 gap-y-1 text-xs">
                     <ChevronRight className="size-3.5 text-muted-foreground group-open:rotate-90" />
                     <span className="font-medium">
-                      {stages[step.stage]}
-                      {step.stage !== 'final' && ` · ${name(step.memberId)}`}
+                      {run.workspace
+                        ? t('orcaCjk.documentStep', 'Step {{index}}', { index: index + 1 })
+                        : stages[step.stage]}
+                      {!run.workspace && step.stage !== 'final' && ` · ${name(step.memberId)}`}
                       {step.targetIds?.length ? ` → ${step.targetIds.map(name).join(', ')}` : ''}
                     </span>
                     <span className="mr-auto wrap-anywhere font-mono">{step.model}</span>
@@ -265,7 +259,7 @@ export function Results({
                     config={config}
                     error={error}
                     name={name}
-                    onRetry={onRetry && run.retryable ? setRetry : undefined}
+                    onRetry={onRetry && run.retryable && !run.workspace ? setRetry : undefined}
                   />
                 </details>
                 {onStop && pending && (
@@ -380,7 +374,7 @@ function StepReceipt({
           <p className="whitespace-pre-wrap text-sm">{step.text}</p>
         ))}
       <div className="flex flex-wrap gap-1">
-        {step.text && <CopyText text={step.text} />}
+        {step.text && <CopyText text={step.text} label={t('orcaCjk.copyStep', 'Copy reply')} />}
         {onRetry && retryable && (
           <Button variant="outline" size="toolbar" onClick={() => onRetry(step)}>
             {repair

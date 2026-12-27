@@ -1,3 +1,5 @@
+import { canUseCjkChat } from '@/app-shell/cjk-workspace'
+import { appStoreActions } from '@/store/actions'
 import type { AppState } from '@/store/types'
 import type { ExecutionHostId } from '../../../../../shared/execution-host/execution-host'
 import { isFloatingWorkspaceId } from '../../../../../shared/workspace/identity/floating-workspace-worktree'
@@ -48,6 +50,9 @@ export function revealWorkspaceSurface(
       : reselectWorkspaceKeepingHost(state, worktreeId)
   if (activated === false) {
     return
+  }
+  if (canUseCjkChat()) {
+    appStoreActions.setCjkWorkbenchVisible(true)
   }
   state.setActiveView('terminal')
   markVisited(state, worktreeId, previousActive, executionHostId)
