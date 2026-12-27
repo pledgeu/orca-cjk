@@ -12,6 +12,7 @@ import type {
 } from './api/agent-accounts/agent-account-api'
 import type { HooksApi } from './api/agent-hooks/agent-hook-api'
 import type { SkillsApi } from './api/skills/agent-skill-api'
+import type { OrcaCjkApi } from '#shared/orca-cjk'
 import type { AgentAwakeApi, AgentStatusApi } from './api/agent-status/agent-status-api'
 import type {
   ClaudeUsageApi,
@@ -167,6 +168,7 @@ export type PreloadApi = {
   sharedBotHosts: SharedBotHostsApi
   avatarGeneration: AvatarGenerationApi
   skills: SkillsApi
+  orcaCjk?: OrcaCjkApi
   pet: PetApi
   petWindow: PetWindowApi
   appIcon: AppIconApi

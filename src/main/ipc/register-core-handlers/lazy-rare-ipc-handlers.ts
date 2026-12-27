@@ -37,6 +37,22 @@ export const FEEDBACK_IPC_CHANNELS = ['feedback:submit'] as const
 export const LINK_PREVIEW_IPC_CHANNELS = ['linkPreview:get'] as const
 
 export function registerLazyRareIpcHandlers(store: Store): void {
+  registerLazyIpcHandleGroup(
+    [
+      'orcaCjk:profile',
+      'orcaCjk:connect',
+      'orcaCjk:disconnect',
+      'orcaCjk:models',
+      'orcaCjk:saveConfig',
+      'orcaCjk:start',
+      'orcaCjk:current',
+      'orcaCjk:cancel'
+    ],
+    async (ipc) => {
+      const { registerCjkHandlers } = await import('../orca-cjk/handlers')
+      registerCjkHandlers(ipc)
+    }
+  )
   registerLazyIpcHandleGroup(ORCA_UNINSTALL_IPC_CHANNELS, async (ipc) => {
     const { registerOrcaUninstallHandlers } = await import('../orca-uninstall')
     registerOrcaUninstallHandlers(store, ipc)
