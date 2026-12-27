@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { z } from 'zod'
+import { isFileMissing } from '#shared/errors/errno-code'
 import type { CjkConfig, CjkConnection, CjkProfile } from '#shared/orca-cjk'
 import { getSecretStore } from '#shared/secure-storage/secret-store'
 import { writeFileDurable, durableWriteTempPath } from '../../filesystem/durable-file-write'
@@ -96,7 +97,7 @@ export class CjkSettings {
     try {
       this.state = persisted.parse(JSON.parse(await readFile(this.file, 'utf8')))
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+      if (!isFileMissing(error)) {
         throw new Error('无法读取个人模型配置，请检查当前配置目录中的 orca-cjk.json。')
       }
     }

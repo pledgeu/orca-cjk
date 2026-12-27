@@ -10,17 +10,7 @@ import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
 import { stripIpcInvokeWrapper } from '@/runtime/errors/ipc-invoke-wrapper'
 import { useTranslate } from '@/i18n/use-translate'
 
-export function Connection({
-  api,
-  profile,
-  editing,
-  onEdit,
-  onProfile,
-  models,
-  onModels,
-  busy,
-  onBusy
-}: {
+type ConnectionProps = {
   api: OrcaCjkApi
   profile: CjkProfile
   editing: boolean
@@ -30,7 +20,16 @@ export function Connection({
   onModels: (keyId: string, models: string[]) => void
   busy: boolean
   onBusy: (busy: boolean) => void
-}): React.JSX.Element {
+}
+
+function useGatewayConnection({
+  api,
+  profile,
+  onEdit,
+  onProfile,
+  onModels,
+  onBusy
+}: ConnectionProps) {
   const t = useTranslate()
   const key = useRef<HTMLInputElement>(null)
   const [url, setUrl] = useState(profile.baseUrl)
@@ -106,6 +105,41 @@ export function Connection({
     }
   }
 
+  return {
+    key,
+    url,
+    setUrl,
+    name,
+    setName,
+    remember,
+    setRemember,
+    issue,
+    setIssue,
+    hasKeys,
+    defaultKey,
+    newName,
+    update
+  }
+}
+
+export function Connection(props: ConnectionProps): React.JSX.Element {
+  const t = useTranslate()
+  const { profile, editing, onEdit, models, busy } = props
+  const {
+    key,
+    url,
+    setUrl,
+    name,
+    setName,
+    remember,
+    setRemember,
+    issue,
+    setIssue,
+    hasKeys,
+    defaultKey,
+    newName,
+    update
+  } = useGatewayConnection(props)
   return (
     <section className="space-y-2 border-b pb-4">
       {hasKeys && (

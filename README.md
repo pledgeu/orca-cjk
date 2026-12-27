@@ -8,7 +8,7 @@
 | 并行协作  | N 位成员独立作答，由指定模型定稿，共 N + 1 次            |
 | Orca 和鸣 | N 位成员作答，各自匿名评审其他回答，再定稿，共 2N + 1 次 |
 
-**在 Mac 上启动个人开发版** · 依照[上游开发说明](docs/development.md)准备 Node 24.16+、pnpm 12.18.0、Bun 1.5.0 和本机编译工具。首次运行 `pnpm install --frozen-lockfile`，随后双击 [Orca-CJK.command](Orca-CJK.command) 或运行 `pnpm dev:cjk`。保留启动终端，退出时按 Ctrl+C。此页下方的下载链接指向上游应用。
+**在 Mac 上启动个人开发版** · 准备 Git、npm、Python 3 和 Xcode 命令行工具，双击 [Orca-CJK.command](Orca-CJK.command)。精简检出时，启动器会恢复当前提交的源码，按需联网安装指定版本的工具和依赖。已配置[开发环境](docs/development.md)时也可运行 `pnpm dev:cjk`。保留启动终端，退出时按 Ctrl+C。此页下方的下载链接指向上游应用。
 
 **数据与用量** · 当前入口在本机桌面运行纯文本任务。选择「在本机加密保存 Key」可跨启动复用，系统密钥保护不可用时仅本次会话有效。任务和所选 Skill 会发往指定模型，其他成员可在互审和定稿时读到回答。运行前可调整并发与请求上限。已发出的请求可能计费，取消或失败后不会自动重发。展开协作记录可查看每步的网关回执与用量。详见[上游基线与验证记录](docs/upstream-patches.md)。
 
