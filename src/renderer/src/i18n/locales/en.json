@@ -141,6 +141,7 @@
     "invalidKey": "HTTP 401 · Invalid or expired key.",
     "invalidLimits": "Check the request limit, concurrency and advanced options.",
     "isRequired": "Require {{label}}",
+    "javascript": "JavaScript",
     "keepVersion": "Use saved version",
     "key": "Key",
     "keyChanged": "Sending with a different key starts a new chat.",

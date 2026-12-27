@@ -1,5 +1,6 @@
 import { ChevronRight, CodeXml, ListChecks, ShieldCheck } from 'lucide-react'
 import type { CjkRun, CjkWorkspaceTool } from '#shared/orca-cjk'
+import { getIntlLocale } from '@/i18n/i18n'
 import { useTranslate } from '@/i18n/use-translate'
 import { CopyText } from './CjkControls'
 import { stepError, stepLabels } from './cjk-run-labels'
@@ -20,7 +21,7 @@ function Program({ tool, receipt }: { tool: CjkWorkspaceTool; receipt?: string }
       </summary>
       <div className="overflow-hidden rounded-lg border">
         <div className="flex items-center justify-between border-b bg-muted/50 px-3">
-          <span className="font-mono">JavaScript</span>
+          <span className="font-mono">{t('orcaCjk.javascript', 'JavaScript')}</span>
           <CopyText text={code} label={t('orcaCjk.copyProgram', 'Copy code')} />
         </div>
         <pre dir="ltr" className="scrollbar-sleek max-h-72 overflow-auto p-3 font-mono text-xs">
@@ -51,8 +52,8 @@ function ToolSummary({ tool, receipt }: { tool: CjkWorkspaceTool; receipt?: stri
     <>
       {tool.plan && (
         <ol className="list-decimal space-y-0.5 pl-5">
-          {tool.plan.map((item, index) => (
-            <li key={index}>{item}</li>
+          {tool.plan.map((item) => (
+            <li key={item}>{item}</li>
           ))}
         </ol>
       )}
@@ -105,7 +106,10 @@ export function WorkspaceSteps({ run }: { run: CjkRun }) {
         )}
         {counted && (
           <span>
-            · {t('orcaCjk.totalTokens', '{{total}} tokens', { total: total.toLocaleString() })}
+            ·{' '}
+            {t('orcaCjk.totalTokens', '{{total}} tokens', {
+              total: total.toLocaleString(getIntlLocale())
+            })}
           </span>
         )}
       </summary>

@@ -141,6 +141,7 @@
     "invalidKey": "HTTP 401 · Key 无效或已过期。",
     "invalidLimits": "请检查请求次数上限、并发数及高级选项。",
     "isRequired": "{{label}}为必需成员",
+    "javascript": "JavaScript",
     "keepVersion": "使用已保存版本",
     "key": "Key",
     "keyChanged": "切换 Key 后，下一条消息将开启新对话。",

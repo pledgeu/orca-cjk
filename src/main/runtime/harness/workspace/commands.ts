@@ -86,9 +86,9 @@ export function parseCommand(text: string) {
   const raw = scriptEnvelope(unfence(text))
   const line = /^\/\/\s*(run|verify)\b([^\n]*)\n([\s\S]+)$/i.exec(raw)
   if (line) {
-    const action = line[1].toLowerCase()
+    const action: Script['action'] = line[1].toLowerCase() === 'run' ? 'run' : 'verify'
     const title = line[2].trim().slice(0, 160) || (action === 'verify' ? '只读核验' : '运行程序')
-    return { action: action as 'run' | 'verify', title, code: unfence(line[3]) }
+    return { action, title, code: unfence(line[3]) }
   }
   let value: unknown
   try {
@@ -147,4 +147,32 @@ export function patch(previous: Script | undefined, find: string, replace: strin
     throw new DocumentError('patch 需要在指定程序中找到唯一的原文。也可以提交完整 run 或 verify。')
   }
   return { ...previous, code: previous.code.replace(find, () => replace) }
+}
+
+export function preview(files: Map<string, string>, large: boolean) {
+  return Array.from(files, ([name, text]) => {
+    const limit = large ? (/\.csv$/i.test(name) ? 720 : 12000) : text.length
+    const content = text.slice(0, limit)
+    return { name, content, truncated: text.length > limit || undefined }
+  })
+}
+
+export function inspect(
+  text: string | undefined,
+  item: Extract<ReturnType<typeof parseCommand>, { action: 'inspect' }>
+) {
+  if (text === undefined) {
+    throw new DocumentError('只能查看本轮来源或已有草稿。')
+  }
+  const lines = text.split(/\r\n?|\n/)
+  const end = Math.min(lines.length, item.start - 1 + item.count)
+  if (end < item.start) {
+    throw new DocumentError(`文档共 ${lines.length} 行。`)
+  }
+  const observation = lines
+    .slice(item.start - 1, end)
+    .join('\n')
+    .slice(0, 16000)
+  const title = `${item.name} · ${item.start}–${end} / ${lines.length}`
+  return { title, observation }
 }
