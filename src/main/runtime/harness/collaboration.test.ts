@@ -4,6 +4,8 @@ import { setMainHttpClient } from '../../network/http-client'
 import { createCollaboration, createJudgeRotation } from './collaboration'
 import { reviewAssignment } from './collaboration-prompts'
 import { listModels, normalizeBaseUrl } from './gateway'
+import { readChatResponse } from './gateway-response'
+import { ToolStream } from './repository/stream'
 
 const baseUrl = 'https://gateway.example.test/proxy'
 const connections = new Map([
@@ -466,6 +468,26 @@ it('preserves split UTF-8, CRLF, final usage, and unknown billing in a single st
       }
     ]
   })
+})
+
+it('rejects the entire streamed tool batch when the second call has truncated JSON', async () => {
+  const stream = new ToolStream()
+  const calls = [
+    { index: 0, id: 'write', function: { name: 'shell', arguments: '{"command":"touch file"}' } },
+    { index: 1, id: 'test', function: { name: 'verify', arguments: '{"command":' } }
+  ]
+  const frame = { choices: [{ delta: { tool_calls: calls }, finish_reason: 'tool_calls' }] }
+  const result = await readChatResponse(
+    events(`data: ${JSON.stringify(frame)}\n\ndata: [DONE]`),
+    'test-credential',
+    undefined,
+    new AbortController().signal,
+    undefined,
+    undefined,
+    stream
+  )
+  expect(result).toMatchObject({ finishReason: 'tool_calls', text: '' })
+  expect(() => stream.assistant('')).toThrow(SyntaxError)
 })
 
 it('rejects credential echoes crossing stream frames before they reach progress or history', async () => {

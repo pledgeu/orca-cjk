@@ -1,9 +1,11 @@
-import { rm } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
 import type { CjkWorkspaceTool } from '#shared/orca-cjk'
 import { isPlainRecord } from '#shared/validation/plain-record'
-import { changes, prepareRepository, snapshot } from './snapshot'
+import type { prepareRepository } from './snapshot'
+import { changes, snapshot } from './snapshot'
 import type { ToolCall } from './stream'
 import { executeTool, safeOutput } from './tools'
+import { readReceipt, verifyProject } from './verification'
 
 export type RepositoryProject = Awaited<ReturnType<typeof prepareRepository>>
 
@@ -39,6 +41,8 @@ export function createRepositoryActions(project: RepositoryProject, signal: Abor
   let verified: RepositoryProject['files'] | undefined
   let previous = ''
   let failures = 0
+  const history = new Map<string, number>()
+  let operations = 0
 
   async function execute(call: ToolCall, tool: CjkWorkspaceTool) {
     const { name, arguments: raw } = call.function
@@ -46,56 +50,20 @@ export function createRepositoryActions(project: RepositoryProject, signal: Abor
     const command = typeof args.command === 'string' ? args.command : ''
     const input = command || (typeof args.path === 'string' ? args.path : '')
     const check = name === 'verify'
-    const clean = check ? await prepareRepository(root, signal, false) : undefined
-    const before = clean?.files
-    if (check || name === 'write_file' || name === 'edit_file') {
+    operations++
+    if (name !== 'read_file' && name !== 'shell') {
       verified = undefined
+      tool.verified = false
     }
-    let content: string
-    try {
-      content = await executeTool(clean?.root ?? root, name, args, signal)
-      if (clean && changes(clean.files, (await snapshot(clean.root, signal)).files).length) {
-        content = JSON.stringify({
-          exitCode: 1,
-          stderr: '验证命令改写了交付文件。请在 shell 中完成修改，用 verify 做只读验证。'
-        })
-      }
-    } finally {
-      if (clean) {
-        await rm(clean.root, { recursive: true, force: true, maxRetries: 2 })
-      }
-    }
-    const data: unknown = JSON.parse(content)
-    if (!isPlainRecord(data) || typeof data.exitCode !== 'number') {
-      throw new Error('工具返回异常。')
-    }
-    let ok = data.exitCode === 0 && !data.timedOut
-    let warning = ''
-    if (before && ok) {
-      const after = (await snapshot(root, signal)).files
-      if (
-        !/(?:^|&&|\n)\s*(?:[A-Z_]+=\S+\s+)*(?:python(?:3(?:\.12)?)?\s+(?!-V|--version|-h\b|--help)|(?:bash|sh)\s+\S+\.sh|pytest\b)/.test(
-          command
-        ) ||
-        /\|\||;\s*(?:true|exit\s+0)\b/.test(command)
-      ) {
-        warning = '请使用 verify 执行项目测试或实际检查命令。'
-      } else if (changes(before, after).length) {
-        warning = '验证时项目文件发生变化，请确认并重新验证。'
-      } else if (!changes(project.files, after).some((path) => !path.startsWith('.deps/'))) {
-        warning = '尚未发现项目源码改动，请先修改文件。'
-      }
-      if (warning) {
-        content = JSON.stringify({ ...data, warning })
-        ok = false
-      } else {
-        verified = after
-        tool.verified = true
-        content = JSON.stringify({
-          ...data,
-          note: '验证通过。不要继续修改文件，请直接回复总结。'
-        })
-      }
+    const result = check ? await verifyProject(project, command, signal) : undefined
+    const data = result?.data ?? readReceipt(await executeTool(root, name, args, signal))
+    const warning = result?.warning
+    const ok = data.exitCode === 0 && !data.timedOut && !warning
+    if (result?.verified) {
+      verified = result.verified
+      tool.verified = true
+    } else if (name === 'shell' && verified) {
+      tool.verified = Boolean(await ready())
     }
     const output = [
       `exit ${data.exitCode}${data.timedOut ? ' (timeout)' : ''}${data.truncated ? ' (truncated)' : ''}`,
@@ -112,8 +80,32 @@ export function createRepositoryActions(project: RepositoryProject, signal: Abor
       output: output.length > 3600 ? `${output.slice(0, 1400)}\n…\n${output.slice(-2100)}` : output,
       ok
     })
-    failures = ok ? 0 : previous === name + raw + content ? failures + 1 : 1
-    previous = name + raw + content
+    const content = JSON.stringify({ ...data, warning, verified: check ? ok : undefined })
+    const digest = createHash('sha256')
+      .update(JSON.stringify([name, args, content]))
+      .digest('hex')
+    failures = ok ? 0 : previous === digest ? failures + 1 : 1
+    previous = digest
+    if (check && ok) {
+      return JSON.stringify({
+        ...data,
+        verified: true,
+        note: '已通过验证。请直接总结改动和实际结果，系统将在文件核对一致后另存。'
+      })
+    }
+    if (name === 'read_file' || name === 'shell') {
+      const seen = history.get(digest)
+      if (seen && content.length > 1024) {
+        return JSON.stringify({
+          exitCode: data.exitCode,
+          timedOut: data.timedOut,
+          truncated: data.truncated,
+          repeated: true,
+          note: `已重新执行。可见输出与第 ${seen} 次工具调用完全相同，请利用前文结果，按需缩小检查范围。`
+        })
+      }
+      history.set(digest, operations)
+    }
     return content
   }
   async function ready() {

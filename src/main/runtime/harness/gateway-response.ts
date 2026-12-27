@@ -134,36 +134,12 @@ async function* eventData(response: Response, signal: AbortSignal): AsyncGenerat
   }
 }
 
-function appendNative(native: ToolStream | undefined, message: Record<string, unknown>) {
-  try {
-    native?.append(message)
-  } catch (error) {
-    if (!(error instanceof SyntaxError)) {
-      throw error
-    }
-    native?.invalidate()
-  }
-}
-
-function toolReply(
-  receipt: ChatResult,
-  native: ToolStream,
-  content: string,
-  key: string
-): ChatResult {
-  let serialized: string | undefined
-  try {
-    serialized = JSON.stringify(native.assistant(content))
-  } catch (error) {
-    // Malformed tool calls return text so the tool loop can ask the model to retry.
-    if (!(error instanceof SyntaxError)) {
-      throw error
-    }
-  }
-  if (unsafeReply(content, key) || (serialized && unsafeReply(serialized, key))) {
-    throw new SyntaxError('Invalid tool content')
-  }
-  return { ...receipt, text: content.trim() }
+function containsTools(message: Record<string, unknown>) {
+  return (
+    message.function_call != null ||
+    (message.tool_calls != null &&
+      (!Array.isArray(message.tool_calls) || message.tool_calls.length > 0))
+  )
 }
 
 export async function readChatResponse(
@@ -192,10 +168,15 @@ export async function readChatResponse(
       continue
     }
     const choice: unknown = frame.choices[0]
-    if (!isPlainRecord(choice) || (streamed && choice.index != null && choice.index !== 0)) {
+    if (
+      !isPlainRecord(choice) ||
+      (native && frame.choices.length !== 1) ||
+      (streamed && choice.index != null && choice.index !== 0)
+    ) {
       throw new SyntaxError('Invalid choice')
     }
     const message = streamed ? choice.delta : choice.message
+    const finished = receipt.finishReason != null
     if (choice.finish_reason != null) {
       if (choice.finish_reason === 'content_filter') {
         return {
@@ -205,7 +186,11 @@ export async function readChatResponse(
           error: '模型输出被内容策略拦截。'
         }
       }
-      receipt.finishReason ??= safeId(choice.finish_reason, key) ?? 'unknown'
+      const reason = safeId(choice.finish_reason, key) ?? 'unknown'
+      if (finished && receipt.finishReason !== reason) {
+        throw new SyntaxError('Conflicting finish reasons')
+      }
+      receipt.finishReason = reason
     }
     if (!isPlainRecord(message)) {
       if (choice.finish_reason == null) {
@@ -213,14 +198,13 @@ export async function readChatResponse(
       }
       continue
     }
-    if (
-      message.function_call != null ||
-      (message.tool_calls != null &&
-        (!Array.isArray(message.tool_calls) || message.tool_calls.length))
-    ) {
+    if (containsTools(message)) {
+      if (native && finished) {
+        throw new SyntaxError('Tool call after finish')
+      }
       hasTools = true
     }
-    appendNative(native, message)
+    native?.append(message)
     const part = message.content
     if (part == null) {
       continue
@@ -237,10 +221,27 @@ export async function readChatResponse(
       nextUpdate = Date.now() + 120
     }
   }
-  if (native && hasTools && receipt.finishReason === 'tool_calls') {
-    return toolReply(receipt, native, content, key)
+  return finishResponse(receipt, content, key, hasTools, native)
+}
+
+function finishResponse(
+  receipt: ChatResult,
+  content: string,
+  key: string,
+  hasTools: boolean,
+  native?: ToolStream
+): ChatResult {
+  if (native && receipt.finishReason === 'tool_calls') {
+    if (unsafeReply(content, key)) {
+      throw new SyntaxError('Invalid tool content')
+    }
+    native.finish((value) => unsafeReply(value, key))
+    return { ...receipt, text: content.trim() }
   }
-  return finishResponse(receipt, content, key, hasTools)
+  if (native && hasTools && receipt.finishReason !== 'length') {
+    return { ...receipt, errorCode: 'tool_call', error: '工具调用未正常结束，未执行。' }
+  }
+  return finishText(receipt, content, key, !native && hasTools)
 }
 
 function updateReceipt(
@@ -262,7 +263,7 @@ function updateReceipt(
   }
 }
 
-function finishResponse(
+function finishText(
   receipt: ChatResult,
   content: string,
   key: string,

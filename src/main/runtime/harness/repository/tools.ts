@@ -1,54 +1,7 @@
 import { isPlainRecord } from '#shared/validation/plain-record'
 import { repositorySensitive } from './secrets'
+import { validToolArguments } from './definitions'
 import { runIsolated } from './isolation'
-
-function definition(name: string, description: string, args: Record<string, string>) {
-  const properties = Object.fromEntries(
-    Object.entries(args).map(([key, detail]) => [key, { type: 'string', description: detail }])
-  )
-  return {
-    type: 'function',
-    function: {
-      name,
-      description,
-      parameters: {
-        type: 'object',
-        properties,
-        required: Object.keys(args),
-        additionalProperties: false
-      }
-    }
-  }
-}
-
-const path = 'Relative file name under the project root.'
-export const toolDefinitions = [
-  definition(
-    'shell',
-    'Run a noninteractive /bin/sh command from the project root. Supports Python 3.12, git, shell and offline pip. Use python3 -m pip install --no-index --no-deps --target .deps vendor/*.whl. PYTHONPATH includes .deps. No network; each command has a 30-second limit and output is clipped. Writes are limited to the project directory and $TMPDIR (.cjk-runtime); /tmp is not writable. State persists on disk, not between shells.',
-    { command: 'Shell command. Use && between dependent operations.' }
-  ),
-  definition(
-    'read_file',
-    'Read up to 64 KiB of a UTF-8 project file. For larger files use shell and sed.',
-    { path }
-  ),
-  definition(
-    'write_file',
-    'Create or replace one UTF-8 project file, including missing parent directories. Prefer edit_file for small changes.',
-    { path, content: 'Complete text of the new version.' }
-  ),
-  definition('edit_file', 'Replace exactly one matching section of a UTF-8 project file.', {
-    path,
-    find: 'Unique literal text to replace.',
-    replace: 'New text.'
-  }),
-  definition(
-    'verify',
-    "Run the project's real tests or checks in a clean copy after the last edit. Nonzero exit means failure. Use && to include multiple checks. On success the verified copy is saved; do not modify files afterwards—reply with a summary.",
-    { command: 'Test command with a meaningful exit status.' }
-  )
-]
 
 const fileOperation = String.raw`import base64, json, pathlib, sys
 action, args = json.loads(base64.b64decode(sys.argv[1]))
@@ -75,13 +28,7 @@ else:
     print(str(p), 'written', len(s.encode()), 'bytes')`
 
 function commandFor(name: string, args: unknown) {
-  const schema = toolDefinitions.find((t) => t.function.name === name)?.function.parameters
-  if (
-    !schema ||
-    !isPlainRecord(args) ||
-    Object.keys(args).length !== schema.required.length ||
-    schema.required.some((k) => typeof args[k] !== 'string')
-  ) {
+  if (!isPlainRecord(args) || !validToolArguments(name, args)) {
     throw new Error('Invalid tool parameters')
   }
   if (name === 'shell' || name === 'verify') {

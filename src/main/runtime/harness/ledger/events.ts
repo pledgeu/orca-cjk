@@ -71,6 +71,10 @@ export function eventFor(run: CjkRun, previous?: CjkRun): LedgerEvent | null {
       old.sent === step.sent &&
       old.requestId === step.requestId
     ) {
+      if (run.repository && step.tool?.action === 'finish' && old.tool?.action !== 'finish') {
+        changes.push(step)
+        kinds.add('repository.saved')
+      }
       continue
     }
     kinds.add(changeKind(step, old))

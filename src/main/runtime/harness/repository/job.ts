@@ -4,10 +4,11 @@ import { planCollaboration } from '../collaboration-plan'
 import { draftMessages, memberInstructions } from '../collaboration-prompts'
 import { createScheduler, type Progress } from '../collaboration-scheduler'
 import { createRepositoryActions, finishTool, type RepositoryProject } from './actions'
-import { budgetHint, repositoryInstructions } from './prompt'
+import { budgetHint, repositoryInstructions, taskContext } from './prompt'
 import { prepareRepository, saveRepository } from './snapshot'
 import { ToolStream } from './stream'
-import { safeOutput, toolDefinitions } from './tools'
+import { safeOutput } from './tools'
+import { toolDefinitions } from './definitions'
 
 export function createRepositoryJob(
   id: string,
@@ -44,11 +45,26 @@ export function createRepositoryJob(
       new Map(config.skills.map((skill) => [skill.id, skill])),
       repositoryInstructions
     )
-    const messages = draftMessages(system, config.prompt)
+    const messages = draftMessages(system, config.prompt + taskContext(project.files))
     let step = drafts[0]
+    async function deliver(answer: string | undefined, reason: string) {
+      const verified = await actions.ready()
+      if (!verified) {
+        return fail('changed', '项目在验证后有变动，未保存副本。请重新验证。')
+      }
+      state.outputDirectory = await saveRepository(project, verified, signal)
+      const { tool, edits } = finishTool(project, verified, reason)
+      step.tool = { ...step.tool, ...tool }
+      state.answer =
+        answer ??
+        `${reason}。已保存通过验证的副本，涉及 ${edits.length} 个文件。未生成模型总结，请查看执行记录。`
+      state.status = 'completed'
+      state.planned = state.attempted
+    }
     let premature = 0
     let malformed = 0
     while (!scheduler.stopped && !scheduler.ledgerFailed) {
+      const summarizing = actions.verified
       const response = new ToolStream()
       let answer: string | undefined
       await scheduler.stage([step], () => ({
@@ -57,10 +73,7 @@ export function createRepositoryJob(
         async receive(text, result) {
           if (result.finishReason !== 'tool_calls') {
             messages.push({ role: 'assistant', content: text })
-            const ready = result.finishReason === 'stop' ? await actions.ready() : undefined
-            if (ready) {
-              const { tool } = finishTool(project, ready, '检查命令退出码为 0')
-              step.tool = tool
+            if (result.finishReason === 'stop' && actions.verified) {
               answer = safeOutput(text, project.root)
               return answer
             }
@@ -83,7 +96,7 @@ export function createRepositoryJob(
             messages.push({
               role: 'user',
               content:
-                '上一条回复的工具调用格式不完整或参数不是合法 JSON，未执行。请重新完整地调用工具；写入大文件时确保 JSON 字符串正确转义。'
+                '上一条回复的工具调用格式不完整或参数无效，整批均未执行。请按工具定义重新发送合法 JSON，检查必填字符串及转义。'
             })
             step.tool = { action: 'invalid', title: '工具调用格式无效，已请求重试' }
             return '工具调用格式无效，已请求重试。'
@@ -122,38 +135,30 @@ export function createRepositoryJob(
       if (scheduler.ledgerFailed) {
         break
       }
-      if (signal.aborted || step.status !== 'completed') {
+      if (signal.aborted) {
+        return fail('cancelled', '任务已取消。')
+      }
+      if (step.status !== 'completed') {
+        if (
+          summarizing &&
+          ['network', 'timeout', 'length', 'rate_limit', 'http'].includes(step.errorCode ?? '')
+        ) {
+          return deliver(undefined, '验证后的总结请求未完成')
+        }
         return fail(step.errorCode ?? 'incomplete', step.error ?? '本次代码任务未完成。')
       }
       if (answer) {
-        const verified = await actions.ready()
-        if (!verified) {
-          return fail('changed', '项目在验证后有变动，请重新运行。')
-        }
-        state.outputDirectory = await saveRepository(project, verified, signal)
-        state.answer = answer
-        state.status = 'completed'
-        state.planned = state.attempted
-        return
+        return deliver(answer, '检查通过，副本已保存并读回核对')
       }
-      if (actions.blocked || premature >= 3 || malformed >= 3) {
+      const exhausted = state.attempted >= config.maxCalls
+      const stalled = actions.blocked || premature >= 3 || malformed >= 3
+      if ((exhausted || stalled) && actions.verified) {
+        return deliver(undefined, exhausted ? '模型请求次数已用尽' : '总结未能完成，已停止重复请求')
+      }
+      if (stalled) {
         return fail('invalid_action', '连续三次无法推进，已停止重复请求。请查看执行记录。')
       }
-      if (state.attempted >= config.maxCalls) {
-        const verified = await actions.ready()
-        if (verified) {
-          const { tool, edits } = finishTool(
-            project,
-            verified,
-            '请求额度用尽，已保存通过验证的改动'
-          )
-          step.tool = { ...step.tool, ...tool }
-          state.outputDirectory = await saveRepository(project, verified, signal)
-          state.answer = `已在请求额度内修改 ${edits.length} 个文件并通过验证（未生成文字总结）。`
-          state.status = 'completed'
-          state.planned = state.attempted
-          return
-        }
+      if (exhausted) {
         return fail('budget', '已达到请求次数上限，未完成验证，未保存副本。')
       }
       step = queue('draft', author)
