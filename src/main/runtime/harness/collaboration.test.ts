@@ -2,6 +2,7 @@ import { afterEach, expect, it } from 'vitest'
 import type { CjkRequest } from '#shared/orca-cjk'
 import { setMainHttpClient } from '../../network/http-client'
 import { createCollaboration } from './collaboration'
+import { reviewAssignment } from './collaboration-prompts'
 
 const baseUrl = 'https://gateway.example.test/proxy'
 const connections = new Map([
@@ -77,6 +78,22 @@ it('keeps the key, Skill and blind review target bound to each member through fi
       { text: '42', reviews: ['checked 42'] }
     ])
   )
+})
+
+it('binds plain reviews with literal quotes only when the peer is unambiguous', () => {
+  const [author, reviewer] = request.members
+  const peers = [{ memberId: author.id, text: '41' }]
+  const opinion = 'Recheck "41".\n20 + 22 = 42.'
+  const single = reviewAssignment('', request.prompt, peers, reviewer)
+  expect(single.parse(opinion)).toEqual([{ memberId: 'left', text: opinion }])
+  expect(single.parse('[{"id":"A2","review":"wrong target"}]')).toBeUndefined()
+  const multiple = reviewAssignment(
+    '',
+    request.prompt,
+    [...peers, { memberId: 'third', text: '42' }],
+    reviewer
+  )
+  expect(multiple.parse(opinion)).toBeUndefined()
 })
 
 it('rejects an unbound editor before dispatch instead of billing the default key', () => {
