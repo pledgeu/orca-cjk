@@ -3,43 +3,53 @@ import { join } from 'node:path'
 import { z } from 'zod'
 import { isFileMissing } from '#shared/errors/errno-code'
 import type { CjkConfig, CjkConnection, CjkProfile } from '#shared/orca-cjk'
+import { lazyZodSchema } from '#shared/schema/lazy-zod-schema'
 import { getSecretStore } from '#shared/secure-storage/secret-store'
 import { writeFileDurable, durableWriteTempPath } from '../../filesystem/durable-file-write'
-import { ensureActiveOrcaProfile } from '../../orca-profiles/profile-index-store'
 import { validateConnection } from '../../runtime/harness/gateway'
 
-const id = z.string().trim().min(1).max(128)
-const name = z.string().trim().min(1).max(60)
-const member = z.object({
-  id,
-  keyId: id.optional(),
-  role: z.string().max(2000),
-  model: z.string().trim().max(256),
-  skillIds: z.array(id).max(50)
-})
-const skill = z.object({
-  id,
-  name: z.string().trim().min(1).max(100),
-  content: z.string().min(1).max(32_000)
-})
-const config = z.object({
-  mode: z.enum(['single', 'team', 'heming']),
-  members: z.array(member).min(1).max(12),
-  editor: member,
-  skills: z.array(skill).max(50),
-  concurrency: z.number().int().min(1).max(12),
-  maxCalls: z.number().int().min(1).max(25)
-})
-const connection = z.object({
-  baseUrl: z.string().trim().min(1).max(2048),
-  apiKey: z.string().trim().min(1).max(8192)
-})
-const persisted = z.object({
-  version: z.literal(1),
-  baseUrl: z.string().max(2048),
-  config: config.optional(),
-  keys: z.array(z.object({ id, name, sealed: z.string().min(1) })).max(12)
-})
+const id = lazyZodSchema(() => z.string().trim().min(1).max(128))
+const name = lazyZodSchema(() => z.string().trim().min(1).max(60))
+const member = lazyZodSchema(() =>
+  z.object({
+    id,
+    keyId: id.optional(),
+    role: z.string().max(2000),
+    model: z.string().trim().max(256),
+    skillIds: z.array(id).max(50)
+  })
+)
+const skill = lazyZodSchema(() =>
+  z.object({
+    id,
+    name: z.string().trim().min(1).max(100),
+    content: z.string().min(1).max(32_000)
+  })
+)
+const config = lazyZodSchema(() =>
+  z.object({
+    mode: z.enum(['single', 'team', 'heming']),
+    members: z.array(member).min(1).max(12),
+    editor: member,
+    skills: z.array(skill).max(50),
+    concurrency: z.number().int().min(1).max(12),
+    maxCalls: z.number().int().min(1).max(25)
+  })
+)
+const connection = lazyZodSchema(() =>
+  z.object({
+    baseUrl: z.string().trim().min(1).max(2048),
+    apiKey: z.string().trim().min(1).max(8192)
+  })
+)
+const persisted = lazyZodSchema(() =>
+  z.object({
+    version: z.literal(1),
+    baseUrl: z.string().max(2048),
+    config: config.optional(),
+    keys: z.array(z.object({ id, name, sealed: z.string().min(1) })).max(12)
+  })
+)
 
 type KeyEntry = { id: string; name: string; sealed?: string; apiKey?: string }
 type Settings = { baseUrl: string; config?: CjkConfig; keys: KeyEntry[] }
@@ -90,8 +100,12 @@ async function unseal(entry: KeyEntry, baseUrl: string): Promise<string> {
 }
 
 export class CjkSettings {
-  private readonly file = join(ensureActiveOrcaProfile().profileDirectory, 'orca-cjk.json')
+  private readonly file: string
   private state: Settings = { baseUrl: '', keys: [] }
+
+  constructor(profileDirectory: string) {
+    this.file = join(profileDirectory, 'orca-cjk.json')
+  }
 
   async load(): Promise<void> {
     try {

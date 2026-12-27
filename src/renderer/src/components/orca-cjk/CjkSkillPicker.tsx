@@ -12,6 +12,21 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Textarea } from '@/components/ui/textarea'
 import { useTranslate } from '@/i18n/use-translate'
 
+async function parseSkillFile(file: File) {
+  if (file.size > 256 * 1024) {
+    throw new Error('File too large')
+  }
+  const text = await file.text()
+  const body = (extractFrontMatter(text)?.body ?? text).trim()
+  if (!body || body.length > 32_000) {
+    throw new Error('Invalid skill length')
+  }
+  return {
+    name: summarizeSkillMarkdown(text).name ?? file.name.replace(/\.md$/i, ''),
+    content: body
+  }
+}
+
 function SkillEditor({
   initial,
   skills,
@@ -37,23 +52,15 @@ function SkillEditor({
     setImporting(true)
     setError('')
     try {
-      if (file.size > 256 * 1024) {
-        throw new Error('File too large')
-      }
-      const text = await file.text()
-      const body = (extractFrontMatter(text)?.body ?? text).trim()
-      if (!body || body.length > 32_000) {
-        throw new Error('Invalid skill length')
-      }
-      setName(summarizeSkillMarkdown(text).name ?? file.name.replace(/\.md$/i, ''))
-      setContent(body)
+      const skill = await parseSkillFile(file)
+      setName(skill.name)
+      setContent(skill.content)
     } catch {
       setError(
         t('orcaCjk.importError', 'Use a UTF-8 Markdown file with a body of 1 to 32,000 characters.')
       )
-    } finally {
-      setImporting(false)
     }
+    setImporting(false)
   }
 
   function save(): void {

@@ -50,6 +50,13 @@ function useGatewayConnection({
   ): Promise<void> {
     setIssue('')
     onBusy(true)
+    await applyUpdate(action, keyId).finally(() => onBusy(false))
+  }
+
+  async function applyUpdate(
+    action: 'connect' | 'refresh' | 'disconnect',
+    keyId: string
+  ): Promise<void> {
     try {
       if (action === 'disconnect') {
         const next = await api.disconnect(keyId)
@@ -100,8 +107,6 @@ function useGatewayConnection({
           t('orcaCjk.connectionError', 'Could not update the connection.')
         )
       )
-    } finally {
-      onBusy(false)
     }
   }
 

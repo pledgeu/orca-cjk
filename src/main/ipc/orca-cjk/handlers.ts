@@ -8,7 +8,7 @@ import type { IpcHandleRegistrar } from '../lazy-ipc-handle-group'
 import { isFullTrustUIRendererMainFrame } from '../ui'
 import { CjkSettings, parseConfig } from './profile'
 
-export function registerCjkHandlers(ipc: IpcHandleRegistrar): void {
+export function registerCjkHandlers(ipc: IpcHandleRegistrar, profileDirectory: string): void {
   const operations = new Map<string, Promise<void>>()
   let settings: CjkSettings | undefined
   let latest: CjkRun | null = null
@@ -69,7 +69,7 @@ export function registerCjkHandlers(ipc: IpcHandleRegistrar): void {
       }
       return runKeyedSerializedOperation(operations, 'profile', async () => {
         if (!settings) {
-          const profile = new CjkSettings()
+          const profile = new CjkSettings(profileDirectory)
           await profile.load()
           settings = profile
         }

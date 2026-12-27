@@ -205,8 +205,9 @@ workflow fails before building if any of these is missing:
 
 ## Android Release
 
-Android ships as `dev.orca.app` (iOS keeps `com.stably.orca.mobile`). Pushing an `android-v<version>`
-tag, or running `.github/workflows/mobile-android-release.yml` by hand, does this:
+Upstream Android ships as `dev.orca.app` (iOS keeps `com.stably.orca.mobile`). Orca-CJK archives
+the upstream release workflow at `.github/upstream-workflows/mobile-android-release.yml`.
+The following steps describe the upstream release process. They are disabled in this fork.
 
 - builds the AAB with the upload key and uploads it to Play's internal testing track
 - downloads Google's signed universal APK for that versionCode (`fastlane android download_signed_apk`)

@@ -50,7 +50,7 @@ export function registerLazyRareIpcHandlers(store: Store): void {
     ],
     async (ipc) => {
       const { registerCjkHandlers } = await import('../orca-cjk/handlers')
-      registerCjkHandlers(ipc)
+      registerCjkHandlers(ipc, store.getProfileStorageDirectory())
     }
   )
   registerLazyIpcHandleGroup(ORCA_UNINSTALL_IPC_CHANNELS, async (ipc) => {

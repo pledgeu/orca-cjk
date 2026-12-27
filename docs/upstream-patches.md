@@ -11,6 +11,7 @@
 | `src/main/ipc/register-core-handlers/lazy-rare-ipc-handlers.ts`、`src/preload/{api-types,index}.ts`                                                                                                          | 按需加载本机主进程处理器，向桌面提供连接管理、运行、进度和停止接口。                   |
 | `src/renderer/src/app-shell/{AppRootSurfaces,chrome/TitlebarLeftControls}.tsx`、`src/renderer/src/components/onboarding/{OnboardingFlow,landing/Landing}.tsx`                                                | 从主窗口和引导页打开个人模型面板。                                                     |
 | `src/renderer/src/i18n/locales/{en,zh}.json`、`src/shared/plugins/languages/protected-copy-keys.json`                                                                                                        | 中英文文案与受保护词条。                                                               |
+| `config/scripts/ci/unit-selection/check-test-file-runners.mjs`、`mobile/README.md`                                                                                                                           | 更新归档工作流的引用，保留上游测试分组检查。                                           |
 | `README.md`                                                                                                                                                                                                  | 个人版启动与操作说明。                                                                 |
 
 ## 如何复核

@@ -128,9 +128,8 @@ export function useCjkWorkbench(api: OrcaCjkApi) {
           t('orcaCjk.actionError', 'The operation failed. Check your local settings.')
         )
       )
-    } finally {
-      setBusy(false)
     }
+    setBusy(false)
   }
   async function stop(memberId?: string): Promise<void> {
     if (!run) {
