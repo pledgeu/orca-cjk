@@ -1,7 +1,6 @@
 import { ChevronRight, CodeXml, ListChecks, ShieldCheck } from 'lucide-react'
 import type { CjkRun, CjkWorkspaceTool } from '#shared/orca-cjk'
-import { getIntlLocale } from '@/i18n/i18n'
-import { useTranslate } from '@/i18n/use-translate'
+import { useIntlLocale, useTranslate } from '@/i18n/use-translate'
 import { CopyText } from './CjkControls'
 import { stepError, stepLabels } from './cjk-run-labels'
 
@@ -78,6 +77,7 @@ function ToolSummary({ tool, receipt }: { tool: CjkWorkspaceTool; receipt?: stri
 
 export function WorkspaceSteps({ run }: { run: CjkRun }) {
   const t = useTranslate()
+  const locale = useIntlLocale()
   const statuses = stepLabels(t)
   const billed = run.steps.filter((step) => step.sent)
   const counted = billed.length > 0 && billed.every((step) => step.usage?.total !== undefined)
@@ -108,7 +108,7 @@ export function WorkspaceSteps({ run }: { run: CjkRun }) {
           <span>
             ·{' '}
             {t('orcaCjk.totalTokens', '{{total}} tokens', {
-              total: total.toLocaleString(getIntlLocale())
+              total: total.toLocaleString(locale)
             })}
           </span>
         )}
