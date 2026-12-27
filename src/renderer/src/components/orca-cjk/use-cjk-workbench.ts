@@ -14,7 +14,7 @@ import { useTranslate } from '@/i18n/use-translate'
 import { stripIpcInvokeWrapper } from '@/runtime/errors/ipc-invoke-wrapper'
 import { activeAuthors, initialConfig } from './CjkTeam'
 import { actionError } from './CjkControls'
-import { MIN_DOCUMENT_CALLS, useCjkDocuments } from './CjkDocuments'
+import { useCjkDocuments } from './CjkDocuments'
 import { changedSkills } from './CjkSkills'
 
 function newest(previous: CjkRun | null, next: CjkRun): CjkRun {
@@ -168,7 +168,7 @@ export function useCjkWorkbench(api: OrcaCjkApi, open: boolean) {
   const authors = activeAuthors(config)
   const participants = config.mode === 'single' ? authors : [...authors, config.editor]
   const modelCount = new Set(participants.map((m) => m.model.trim()).filter(Boolean)).size
-  const calls = documents ? MIN_DOCUMENT_CALLS : cjkPlannedCalls(config)
+  const calls = documents ? documents.minimumCalls : cjkPlannedCalls(config)
   function changes(skills: CjkSkill[]) {
     return changedSkills(config, skills).filter(
       ({ saved, key }) =>

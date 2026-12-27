@@ -5,7 +5,7 @@ import type { ChatResult } from './gateway-response'
 
 type Assignment = {
   messages: ChatMessage[]
-  receive?: (text: string) => string
+  receive?: (text: string) => string | Promise<string>
   parse?: (text: string) => CjkStep['reviews']
 }
 
@@ -143,7 +143,10 @@ export function createScheduler(
         return
       }
       if (receive && result.text) {
-        result.text = result.error ? undefined : receive(result.text)
+        result.text = result.error ? undefined : await receive(result.text)
+        if (signal.aborted) {
+          return
+        }
       }
       finishStep(step, result, parse)
     } catch (error) {

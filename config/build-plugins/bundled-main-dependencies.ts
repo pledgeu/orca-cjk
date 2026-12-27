@@ -1,5 +1,7 @@
 // Main-process dependencies compiled into the bundle instead of loaded from node_modules.
 export const BUNDLED_MAIN_DEPENDENCIES = new Set([
+  '@jitl/quickjs-singlefile-cjs-release-sync',
+  'quickjs-emscripten-core',
   'stream-json',
   'stream-chain',
   '@xterm/headless',

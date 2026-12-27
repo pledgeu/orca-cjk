@@ -2,7 +2,7 @@ import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import type { CjkConfig, CjkMember, CjkProfile, CjkRun, OrcaCjkApi } from '#shared/orca-cjk'
 import { useTranslate } from '@/i18n/use-translate'
 import { actionError } from './CjkControls'
-import { MIN_DOCUMENT_CALLS, useCjkDocuments } from './CjkDocuments'
+import { useCjkDocuments } from './CjkDocuments'
 import { CJK_CLOSED } from './CjkLauncher'
 
 type Model = { keyId: string; model: string }
@@ -237,10 +237,10 @@ export function useCjkChat(
       return
     }
     const documents = selection.documents
-    if (documents && config.maxCalls < MIN_DOCUMENT_CALLS) {
+    if (documents && config.maxCalls < documents.minimumCalls) {
       setError(
         t('orcaCjk.documentBudget', 'In Advanced, raise the request limit to at least {{calls}}.', {
-          calls: MIN_DOCUMENT_CALLS
+          calls: documents.minimumCalls
         })
       )
       return

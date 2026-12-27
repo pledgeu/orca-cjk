@@ -1,9 +1,15 @@
-import type { CjkConnection, CjkRequest, CjkRun } from '#shared/orca-cjk'
+import {
+  minimumDocumentCalls,
+  type CjkConnection,
+  type CjkRequest,
+  type CjkRun
+} from '#shared/orca-cjk'
 import { planCollaboration } from '../collaboration-plan'
 import { draftMessages, memberInstructions } from '../collaboration-prompts'
 import { createScheduler, type Progress } from '../collaboration-scheduler'
 import type { ChatMessage } from '../gateway'
-import { createDocumentActions, documentInstructions } from './actions'
+import { createDocumentActions } from './actions'
+import { documentInstructions } from './commands'
 import type { WorkspaceDocuments } from './documents'
 
 export function createWorkspaceJob(
@@ -14,8 +20,9 @@ export function createWorkspaceJob(
   documents: WorkspaceDocuments,
   history: ChatMessage[] = []
 ) {
-  if (request.mode !== 'single' || request.maxCalls < 2) {
-    throw new Error('工作区文档任务需要单模型和至少 2 次请求额度。')
+  const minimum = minimumDocumentCalls(documents.names)
+  if (request.mode !== 'single' || request.maxCalls < minimum) {
+    throw new Error(`工作区文档任务需要单模型和至少 ${minimum} 次请求额度。`)
   }
   const { state, config, gateways, authors, queue, drafts } = planCollaboration(id, connections, {
     ...request,
@@ -27,13 +34,13 @@ export function createWorkspaceJob(
     new Map(config.skills.map((skill) => [skill.id, skill])),
     documentInstructions
   )
-  const actions = createDocumentActions(documents)
   const scheduler = createScheduler(state, config, gateways, onProgress)
   const controller = new AbortController()
+  const actions = createDocumentActions(documents, controller.signal)
   let execution: Promise<CjkRun> | undefined
   state.workspace = true
   state.retryable = false
-  state.planned = 2
+  state.planned = minimum
 
   function fail(code: string, reason: string) {
     state.status = controller.signal.aborted ? 'cancelled' : 'failed'
@@ -50,7 +57,10 @@ export function createWorkspaceJob(
           actions.input(config.prompt, config.maxCalls - state.attempted),
           history
         ),
-        receive: actions.receive
+        receive: (text) =>
+          actions.receive(text, (tool) => {
+            step.tool = tool
+          })
       }))
       if (
         scheduler.ledgerFailed ||
@@ -75,7 +85,7 @@ export function createWorkspaceJob(
     } else if (actions.blocked) {
       fail(
         'invalid_action',
-        '模型连续两次出现同一校验错误，已停止重复请求，未保存文件。请查看步骤详情。'
+        '模型连续两次重复了相同的无效操作，已停止重复请求，未保存文件。请查看步骤详情。'
       )
     } else if (!outcome) {
       fail('budget', '已达到本轮请求上限，未完成复核，没有保存文件。')

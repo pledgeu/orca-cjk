@@ -120,7 +120,7 @@ function Setup({
       ))}
       <Limits
         config={config}
-        workspace={!!w.selection.documents}
+        documentMinimum={w.selection.documents?.minimumCalls}
         onChange={(next) => {
           setConfig(next)
           setError('')

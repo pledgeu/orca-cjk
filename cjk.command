@@ -32,7 +32,8 @@ if ! node -e 'const [major, minor] = process.versions.node.split(".").map(Number
   rehash
 fi
 
-if [[ ! -d node_modules/electron/dist || ! -x node_modules/.bin/electron-vite ]]; then
+if [[ ! -d node_modules/electron/dist || ! -x node_modules/.bin/electron-vite ||
+      ! -d node_modules/quickjs-emscripten-core || ! -d node_modules/@jitl/quickjs-singlefile-cjs-release-sync ]]; then
   print '正在安装并编译工作台依赖…'
   pnpm install --frozen-lockfile
 fi

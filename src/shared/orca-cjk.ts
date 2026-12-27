@@ -67,7 +67,26 @@ export type PriceEntry = {
   updatedAt?: number
 }
 
+export function minimumDocumentCalls(names: readonly string[]): number {
+  return names.filter((name) => /\.csv$/i.test(name)).length > 1 ? 3 : 2
+}
+
+export type CjkWorkspaceTool = {
+  action: 'invalid' | 'plan' | 'run' | 'verify' | 'inspect' | 'draft' | 'revise' | 'finish'
+  title: string
+  plan?: string[]
+  code?: string
+  editedCode?: string
+  reads?: string[]
+  writes?: string[]
+  log?: string
+  assertions?: number
+  verified?: boolean
+  error?: string
+}
+
 export type CjkStep = {
+  tool?: CjkWorkspaceTool
   id: string
   seq: number
   stage: 'draft' | 'review' | 'final'

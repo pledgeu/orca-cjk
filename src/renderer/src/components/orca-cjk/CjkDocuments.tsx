@@ -1,13 +1,15 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { Paperclip } from 'lucide-react'
-import type { OrcaCjkApi } from '#shared/orca-cjk'
+import { minimumDocumentCalls, type OrcaCjkApi } from '#shared/orca-cjk'
 import { Button } from '@/components/ui/button'
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
 import { useTranslate } from '@/i18n/use-translate'
 import { actionError } from './CjkControls'
 
-type Selection = Awaited<ReturnType<OrcaCjkApi['readTaskDocuments']>> & { task: boolean }
-export const MIN_DOCUMENT_CALLS = 2
+type Selection = Awaited<ReturnType<OrcaCjkApi['readTaskDocuments']>> & {
+  task: boolean
+  minimumCalls: number
+}
 
 export function useCjkDocuments(
   api: OrcaCjkApi,
@@ -55,7 +57,7 @@ export function useCjkDocuments(
       if (next && signal.aborted) {
         await api.clearDocuments(next.id)
       } else if (next) {
-        setDocuments({ ...next, task })
+        setDocuments({ ...next, task, minimumCalls: minimumDocumentCalls(next.names) })
         setPending(null)
         return true
       }
@@ -143,7 +145,7 @@ export function Documents({
           <p className="text-muted-foreground">
             {t(
               'orcaCjk.documentLimit',
-              'In Advanced, allow at least 2 requests to draft and verify files. We recommend 6 or more. Streaming is off for this run.'
+              'Use at least 2 requests for drafts and review, or 3 for multiple CSVs. We recommend 6 or more for isolated JavaScript. Streaming is off.'
             )}
           </p>
         </div>

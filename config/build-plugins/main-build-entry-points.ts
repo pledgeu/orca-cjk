@@ -83,6 +83,9 @@ export const MAIN_BUILD_ENTRY_POINTS: Record<string, string> = {
   'codex-project-trust-worker-entry': resolve(
     'src/main/codex/trust/project-trust/codex-project-trust-worker-entry.ts'
   ),
+  'workspace-program-worker-entry': resolve(
+    'src/main/runtime/harness/workspace/program-worker-entry.ts'
+  ),
   'workspace-space-scan-worker-entry': resolve(
     'src/main/workspaces/space-analysis/workspace-space-scan-worker-entry.ts'
   ),

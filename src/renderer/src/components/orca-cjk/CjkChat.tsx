@@ -44,7 +44,7 @@ function Attachments({ chat }: { chat: Chat }): React.JSX.Element | null {
       <p>
         {t(
           'orcaCjk.chatFiles',
-          'File names and contents go to the selected model. Results go in a new subfolder. Attach files again to reuse them.'
+          'The selected model receives file names and contents. It can run isolated JavaScript on these files. Results go in a new subfolder.'
         )}
       </p>
       <p className="text-muted-foreground">

@@ -1,39 +1,11 @@
 import { memo, useLayoutEffect, useRef } from 'react'
-import { ChevronRight } from 'lucide-react'
+import { WorkspaceSteps } from './CjkWorkspaceSteps'
 import type { CjkRun } from '#shared/orca-cjk'
 import { NativeChatMarkdown } from '@/components/native-chat/markdown/NativeChatMarkdown'
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
 import { useTranslate } from '@/i18n/use-translate'
 import { CopyText, OutputDirectory } from './CjkControls'
-import { interruptedText, runError, runLabels, stepError, stepLabels } from './cjk-run-labels'
-
-function Receipts({ run }: { run: CjkRun }): React.JSX.Element {
-  const t = useTranslate()
-  const statuses = stepLabels(t)
-  return (
-    <details className="group text-xs" open={run.status === 'running' || !run.answer}>
-      <summary className="flex cursor-pointer list-none items-center gap-1 text-muted-foreground">
-        <ChevronRight className="size-3.5 group-open:rotate-90" />
-        {t('orcaCjk.documents', 'Workspace documents')} ·{' '}
-        {t('orcaCjk.callsSent', 'Requests sent · {{calls}}', { calls: run.calls })}
-      </summary>
-      <ol className="my-2 space-y-2 border-l pl-4">
-        {run.steps.map((step, index) => (
-          <li key={step.id} className="space-y-1">
-            <span className="text-muted-foreground">
-              {t('orcaCjk.documentStep', 'Step {{index}}', { index: index + 1 })} ·{' '}
-              {statuses[step.status]}
-            </span>
-            {step.text && step.text !== run.answer && (
-              <p className="whitespace-pre-wrap">{step.text}</p>
-            )}
-            {step.error && <p className="text-destructive">{stepError(t, step)}</p>}
-          </li>
-        ))}
-      </ol>
-    </details>
-  )
-}
+import { interruptedText, runError, runLabels, stepError } from './cjk-run-labels'
 
 const ChatTurn = memo(function ChatTurn({ run }: { run: CjkRun }) {
   const t = useTranslate()
@@ -55,7 +27,7 @@ const ChatTurn = memo(function ChatTurn({ run }: { run: CjkRun }) {
         </div>
       )}
       <div className="space-y-3">
-        {run.workspace && <Receipts run={run} />}
+        {run.workspace && <WorkspaceSteps run={run} />}
         {answer && (
           <NativeChatMarkdown
             variant="document"

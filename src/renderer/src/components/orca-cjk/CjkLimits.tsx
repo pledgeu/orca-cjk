@@ -5,16 +5,15 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { useTranslate } from '@/i18n/use-translate'
 import { Choice } from './CjkControls'
-import { MIN_DOCUMENT_CALLS } from './CjkDocuments'
 import { sensitivityLabels } from './cjk-run-labels'
 
 export function Limits({
   config,
-  workspace,
+  documentMinimum,
   onChange
 }: {
   config: CjkConfig
-  workspace: boolean
+  documentMinimum: number | undefined
   onChange: (next: CjkConfig) => void
 }): React.JSX.Element {
   const t = useTranslate()
@@ -66,12 +65,7 @@ export function Limits({
       </summary>
       <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
         {field(t('orcaCjk.concurrency', 'Concurrency'), 'concurrency', 1, 12)}
-        {field(
-          t('orcaCjk.callsLimit', 'Request limit'),
-          'maxCalls',
-          workspace ? MIN_DOCUMENT_CALLS : 1,
-          145
-        )}
+        {field(t('orcaCjk.callsLimit', 'Request limit'), 'maxCalls', documentMinimum ?? 1, 145)}
         {field(t('orcaCjk.timeout', 'Timeout (seconds)'), 'timeoutMs', 1, 1800)}
         {field(t('orcaCjk.wait', 'Rate limit wait (seconds)'), 'maxWaitMs', 0, 300)}
         {field(t('orcaCjk.temperature', 'Temperature'), 'temperature', 0, 2)}
@@ -101,8 +95,8 @@ export function Limits({
         </Label>
         <Label variant="dialog">
           <Checkbox
-            disabled={workspace}
-            checked={!workspace && config.stream === true}
+            disabled={!!documentMinimum}
+            checked={!documentMinimum && config.stream === true}
             onCheckedChange={(v) => onChange({ ...config, stream: v === true })}
           />
           {t('orcaCjk.stream', 'Stream replies')}

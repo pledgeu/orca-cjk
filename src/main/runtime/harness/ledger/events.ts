@@ -21,7 +21,7 @@ function persistedStep(step: CjkStep, keep: boolean): CjkStep {
   if (keep && step.status !== 'running') {
     return step
   }
-  const { text: _text, reviews: _reviews, ...meta } = step
+  const { text: _text, reviews: _reviews, tool: _tool, ...meta } = step
   return meta
 }
 
