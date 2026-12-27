@@ -6,7 +6,7 @@ export function modeLabels(t: Translate) {
   return {
     single: t('orcaCjk.single', 'Single model'),
     team: t('orcaCjk.team', 'Parallel'),
-    heming: t('orcaCjk.heming', 'Orca Heming')
+    heming: t('orcaCjk.heming', 'Heming')
   }
 }
 

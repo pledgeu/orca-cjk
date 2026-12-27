@@ -6,6 +6,7 @@ import i18next, {
   type ReadCallback,
   type TOptions
 } from 'i18next'
+import { cjkDesktopCatalog, cjkDesktopCopy } from './cjk-desktop-copy'
 import { withEnglishPluralDefault } from './i18n-plural-family'
 import { installKoreanParticles } from './korean-particles'
 import { isPseudoLocalizationLocale, pseudoLocalizeString } from './pseudo-localization'
@@ -15,6 +16,7 @@ import { replacePluginLanguagePackResources } from '../plugins/plugin-language-p
 
 export type OrcaI18n = {
   i18n: I18nInstance
+  desktopCatalog: (catalog: Record<string, unknown>) => Record<string, unknown>
   translate: (key: string, fallback: string, options?: TOptions) => string
   /** Returns whether any pack's resources changed. */
   setPluginLanguagePacks: (packs: readonly PluginLanguagePackRegistration[]) => boolean
@@ -28,10 +30,13 @@ export function createOrcaI18n(options: {
   /** Undefined for English and unknown locales, which use caller fallbacks. */
   loadCatalog: (language: string) => Promise<Record<string, unknown>> | undefined
   englishResources: Record<string, unknown>
+  cjkDesktop?: boolean
   modules?: Module[]
   initOptions?: InitOptions
 }): OrcaI18n {
   const i18n = i18next.createInstance()
+  const desktopCatalog = (catalog: Record<string, unknown>): Record<string, unknown> =>
+    options.cjkDesktop ? cjkDesktopCatalog(catalog) : catalog
   let pluginLanguagePacks: readonly PluginLanguagePackRegistration[] = []
 
   const backend: BackendModule = {
@@ -44,7 +49,7 @@ export function createOrcaI18n(options: {
         return
       }
       load.then(
-        (catalog) => callback(null, catalog),
+        (catalog) => callback(null, desktopCatalog(catalog)),
         (error) => callback(error instanceof Error ? error : new Error(String(error)), false)
       )
     }
@@ -62,7 +67,7 @@ export function createOrcaI18n(options: {
     load: 'currentOnly',
     // Serve eager English from resources while the backend lazily supplies other languages.
     partialBundledLanguages: true,
-    resources: { [DEFAULT_UI_LOCALE]: { translation: options.englishResources } },
+    resources: { [DEFAULT_UI_LOCALE]: { translation: desktopCatalog(options.englishResources) } },
     // An empty catalog value falls back to English instead of rendering blank.
     returnEmptyString: false,
     interpolation: { escapeValue: false },
@@ -72,8 +77,10 @@ export function createOrcaI18n(options: {
 
   return {
     i18n,
+    desktopCatalog,
     translate: (key, fallback, translateOptions) => {
-      const value = i18n.t(key, withEnglishPluralDefault(fallback, translateOptions))
+      const template = options.cjkDesktop ? cjkDesktopCopy(key, fallback) : fallback
+      const value = i18n.t(key, withEnglishPluralDefault(template, translateOptions))
       return isPseudoLocalizationLocale(i18n.language) ? pseudoLocalizeString(value) : value
     },
     setPluginLanguagePacks: (packs) => {

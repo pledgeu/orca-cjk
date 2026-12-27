@@ -17,10 +17,13 @@ delete env.ORCA_DEV_PROFILE
 delete env.ORCA_DEV_SEED_PROFILE
 delete env.ORCA_USER_DATA_PATH
 env.ORCA_CJK_DEV = '1'
+env.RENDERER_VITE_CJK_DESKTOP = '1'
+const { DEV_BUNDLE_DISPLAY_NAME } =
+  await import('../electron-bundle-cache/dev-electron-bundle-identity.mjs')
 env.ORCA_DEV_USER_DATA_PATH = profile
 env.ORCA_DEV_INSTANCE_KEY = profile
-env.ORCA_DEV_INSTANCE_LABEL = 'Orca-CJK'
-env.ORCA_DEV_DOCK_TITLE = 'Orca-CJK'
+env.ORCA_DEV_INSTANCE_LABEL = DEV_BUNDLE_DISPLAY_NAME
+env.ORCA_DEV_DOCK_TITLE = DEV_BUNDLE_DISPLAY_NAME
 env.ORCA_TELEMETRY_DISABLED = '1'
 env.ORCA_PLUGIN_AUTO_UPDATE = '0'
 

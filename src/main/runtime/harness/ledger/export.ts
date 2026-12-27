@@ -81,7 +81,7 @@ export function exportCjkRun(source: CjkRun, format: 'markdown' | 'csv' | 'json'
     throw new Error('未知导出格式。')
   }
   const { steps, prompt, answer, snapshot, ...summary } = run
-  const sections = ['# Orca-CJK', indent(JSON.stringify(summary, null, 2))]
+  const sections = ['# cjk', indent(JSON.stringify(summary, null, 2))]
   if (prompt) {
     sections.push('## 任务', indent(prompt))
   }

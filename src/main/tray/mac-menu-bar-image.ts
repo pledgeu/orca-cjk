@@ -1,17 +1,20 @@
-import { nativeImage, type NativeImage } from 'electron'
+import { app, nativeImage, type NativeImage } from 'electron'
+import cjkMenuBarIcon from '../../../resources/tray/cjk-menu-barTemplate.png?asset&asarUnpack'
+import cjkMenuBarRetinaIcon from '../../../resources/tray/cjk-menu-barTemplate@2x.png?asset&asarUnpack'
 import menuBarIconPath from '../../../resources/tray/orca-menu-barTemplate.png?asset&asarUnpack'
 import menuBarIconRetinaPath from '../../../resources/tray/orca-menu-barTemplate@2x.png?asset&asarUnpack'
 import { stampTrayDevBadge } from './tray-dev-badge'
 
 export function createMacMenuBarImage(): NativeImage | null {
-  const image = nativeImage.createFromPath(menuBarIconPath)
+  const cjk = !app.isPackaged && process.env.ORCA_CJK_DEV === '1'
+  const image = nativeImage.createFromPath(cjk ? cjkMenuBarIcon : menuBarIconPath)
   const { width, height } = image.getSize()
   if (width <= 0 || height <= 0) {
     console.warn('[system-tray] macOS menu bar icon could not be loaded')
     return null
   }
 
-  const retinaImage = nativeImage.createFromPath(menuBarIconRetinaPath)
+  const retinaImage = nativeImage.createFromPath(cjk ? cjkMenuBarRetinaIcon : menuBarIconRetinaPath)
   const retinaSize = retinaImage.getSize()
   if (retinaSize.width > 0 && retinaSize.height > 0) {
     try {

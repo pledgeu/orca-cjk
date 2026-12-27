@@ -101,7 +101,7 @@ export async function initializeReadyFoundation(): Promise<void> {
     app.setAppUserModelId(getWindowsNotificationAppUserModelId())
   }
   scheduleWindowsToastActivatorRegistration()
-  // Post-ready naming preserves packaged Keychain identity; dev already renamed before ready.
+  // The Keychain service is fixed by now, so the display name can differ.
   app.setName(identity.appName)
   // Older builds put an unread count on the dock icon; clear any that is still showing.
   if (process.platform === 'darwin') {

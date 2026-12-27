@@ -5,14 +5,17 @@ const isCjk = process.env.ORCA_CJK_DEV === '1'
 export const DEV_BUNDLE_ID = isCjk ? 'com.pledgeu.orca-cjk.dev' : 'com.stablyai.orca.dev'
 export const DEV_HELPER_BUNDLE_ID = `${DEV_BUNDLE_ID}.helper`
 // Fixed display name distinguishes dev notifications from other Electron apps without branch-specific signature drift.
-export const DEV_BUNDLE_DISPLAY_NAME = isCjk ? 'Orca-CJK' : 'Orca Dev'
+export const DEV_BUNDLE_DISPLAY_NAME = isCjk ? 'cjk' : 'Orca Dev'
+export const DEV_BUNDLE_ICON_FILE = isCjk ? 'cjk.icns' : null
 
 /** Info.plist patches for the app bundle. Values must not vary per branch — see above. */
 export function getDevBundlePlistPatches() {
   return [
     { key: 'CFBundleIdentifier', value: DEV_BUNDLE_ID },
-    { key: 'CFBundleName', value: DEV_BUNDLE_DISPLAY_NAME },
-    { key: 'CFBundleDisplayName', value: DEV_BUNDLE_DISPLAY_NAME }
+    // Keep the original internal name for the existing macOS Keychain service.
+    { key: 'CFBundleName', value: isCjk ? 'Orca-CJK' : DEV_BUNDLE_DISPLAY_NAME },
+    { key: 'CFBundleDisplayName', value: DEV_BUNDLE_DISPLAY_NAME },
+    ...(DEV_BUNDLE_ICON_FILE ? [{ key: 'CFBundleIconFile', value: DEV_BUNDLE_ICON_FILE }] : [])
   ]
 }
 

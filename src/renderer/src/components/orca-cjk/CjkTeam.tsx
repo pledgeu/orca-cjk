@@ -145,7 +145,7 @@ export function Team(props: TeamProps): React.JSX.Element {
               )
             : t(
                 'orcaCjk.hemingDetail',
-                'Orca Heming uses peer reviews to refine the final answer. Members can sometimes identify one another in small groups.'
+                'Heming uses peer reviews to refine the final answer. Members can sometimes identify one another in small groups.'
               )}
       </p>
       {mode === 'heming' && (

@@ -1,3 +1,4 @@
+import { classicAppIcon } from './classic-app-icon'
 import {
   execFile as execFileChildProcess,
   type ChildProcess,
@@ -5,9 +6,6 @@ import {
 } from 'node:child_process'
 import { dirname, resolve } from 'node:path'
 import { app, BrowserWindow, nativeImage } from 'electron'
-import classicIcon from '../../../../resources/icon.png?asset'
-import classicDevIcon from '../../../../resources/icon-dev.png?asset'
-import classicDevMacIcon from '../../../../resources/icon-dev-mac.png?asset'
 import watercolorIcon from '../../../../resources/app-icons/orca-watercolor.png?asset'
 import watercolorMacIcon from '../../../../resources/app-icons/orca-watercolor-mac.png?asset'
 import watercolorMacDockIcon from '../../../../resources/app-icons/orca-watercolor-mac.png?asset&asarUnpack'
@@ -23,8 +21,6 @@ import { fitAppIconToPlatformShape } from './platform-app-icon-shape'
 
 const isMac = process.platform === 'darwin'
 
-// The -mac variants sit in Apple's 824/1024 icon tile; Windows and Linux keep their larger tiles (#5357).
-const classic = () => (app.isPackaged ? classicIcon : isMac ? classicDevMacIcon : classicDevIcon)
 const APP_ICON_PATHS = {
   watercolor: isMac ? watercolorMacIcon : watercolorIcon,
   blue: blueIcon
@@ -87,9 +83,9 @@ export function getAppIconPath(value: unknown): string {
   const iconId = normalizeAppIconId(value)
   if (iconId === CUSTOM_APP_ICON_ID) {
     // A missing import (removed file, copied settings) falls back instead of showing a blank tile.
-    return hasCustomAppIcon() ? getCustomAppIconPath() : classic()
+    return hasCustomAppIcon() ? getCustomAppIconPath() : classicAppIcon()
   }
-  return iconId === 'classic' ? classic() : APP_ICON_PATHS[iconId]
+  return iconId === 'classic' ? classicAppIcon() : APP_ICON_PATHS[iconId]
 }
 
 let customAppIconImageCache: { revision: number; image: Electron.NativeImage } | null = null

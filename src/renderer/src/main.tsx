@@ -5,6 +5,7 @@ import './assets/renderer.css'
 
 import { StrictMode } from 'react'
 import App from './App'
+import { isCjkDesktop } from './app-shell/desktop-brand'
 import { RecoverableRenderErrorBoundary } from './components/error-boundaries/RecoverableRenderErrorBoundary'
 import { installRendererCrashDiagnostics } from './diagnostics/crash-reporting/crash-diagnostics'
 import { recordRendererCrashBreadcrumb } from './diagnostics/crash-reporting/crash-breadcrumb-recorder'
@@ -33,6 +34,10 @@ import {
   trackPageFocusLossForTerminalIme,
   trackWindowMoveTerminalFocusRelease
 } from './components/terminal-pane/input/focus/regular-terminal-focus-ownership'
+
+if (isCjkDesktop) {
+  document.title = 'cjk'
+}
 
 const disposeOsFileDropGuard = installOsFileDropCancellationGuard()
 import.meta.hot?.dispose(disposeOsFileDropGuard)

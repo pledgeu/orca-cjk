@@ -12,7 +12,7 @@ import type {
   WindowDropPoint
 } from '../../../shared/window-ownership/window-ownership-contracts'
 import type { NativeSettingsProjection } from '../../core-desktop/native-settings-projection'
-import { translateMain } from '../../i18n/main-i18n'
+import { desktopName, translateMain } from '../../i18n/main-i18n'
 import { openAppWindow } from '../app-window-factory'
 import { appWindowByKey, focusedFullWindow } from '../app-window-registry'
 import { resolveMainWindowZoomLevel } from '../secondary-window-zoom'
@@ -235,7 +235,7 @@ export function createSecondaryFullWindowOpener(deps: {
     const trimmedTitle = params.title?.trim()
     const resolvedTitle = trimmedTitle
       ? translateMain('menu.windowTitleFormat', '{{title}} — Orca', { title: trimmedTitle })
-      : 'Orca'
+      : desktopName
     const win = openAppWindow({
       kind: params.kind,
       windowKey: params.windowKey,

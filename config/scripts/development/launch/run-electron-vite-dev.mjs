@@ -51,6 +51,7 @@ import { buildDevSwiftCliHelpers } from '../../native-build/macos/swift-cli-help
 import { prepareStandaloneDevMenuBar } from './dev-menu-bar.mjs'
 import * as menuBar from '../../native-build/macos/build-menu-bar-macos.mjs'
 import {
+  DEV_BUNDLE_ICON_FILE,
   DEV_BUNDLE_ID,
   getDevBundlePlistPatches,
   getDevHelperPlistPatches
@@ -209,18 +210,24 @@ function prepareMacDevElectronApp() {
 
   const title = process.env.ORCA_DEV_DOCK_TITLE || 'Orca: dev'
   const identityKey = process.env.ORCA_DEV_INSTANCE_KEY || repoRoot
+  const icon = DEV_BUNDLE_ICON_FILE
+    ? readFileSync(path.join(repoRoot, 'resources', 'build', DEV_BUNDLE_ICON_FILE))
+    : null
   // v11 stabilizes Info.plist/cdhash; ignored stale marker fields permit schema narrowing without another bump.
   const bundleLayoutVersion = 'stable-cdhash-dock-name-from-bundle-dir-v11'
   const hash = createHash('sha1')
     .update(
       `${sourceAppPath}\0${electronVersion ?? ''}\0${title}\0${identityKey}\0${bundleLayoutVersion}\0${process.env.ORCA_DEV_MENU_BAR_HELPER === '1' ? menuBar.menuBarBuildIdentity(repoRoot) : ''}`
     )
+    .update(icon ?? '')
     .digest('hex')
     .slice(0, 12)
   const distDir = path.join(repoRoot, 'out', 'electron-dev', hash)
   // Dock uses .app directory display name outside code signature, preserving per-branch label without varying cdhash.
   const appBundleName = `${sanitizeMacAppBundleName(title)}.app`
   const appPath = path.join(distDir, appBundleName)
+  const resources = path.join(appPath, 'Contents', 'Resources')
+  const iconPath = DEV_BUNDLE_ICON_FILE && path.join(resources, DEV_BUNDLE_ICON_FILE)
   const markerPath = path.join(distDir, DEV_BUNDLE_MARKER_FILENAME)
   // Use one dev bundle ID for shared notification permission/settings entry. Concurrent instances may lose clicks routed to other instance; unknown IDs are dropped.
   const bundleId = DEV_BUNDLE_ID
@@ -262,6 +269,9 @@ function prepareMacDevElectronApp() {
     }
     try {
       if (readFileSync(markerPath, 'utf8') !== expectedMarker) {
+        return false
+      }
+      if (icon && !readFileSync(iconPath).equals(icon)) {
         return false
       }
     } catch {
@@ -316,6 +326,15 @@ function prepareMacDevElectronApp() {
   // Keep Info.plist values constant: branch-varying sealed bytes change cdhash and trigger Keychain prompts. Put branch label in .app directory name outside signature.
   for (const { key, value } of getDevBundlePlistPatches()) {
     setPlistValue(plistPath, key, value)
+  }
+  if (icon) {
+    // A catalog icon can override CFBundleIconFile on newer macOS versions.
+    if (readFileSync(plistPath).includes('CFBundleIconName')) {
+      execFileSync('/usr/bin/plutil', ['-remove', 'CFBundleIconName', plistPath])
+    }
+    rmSync(path.join(resources, 'Assets.car'), { force: true })
+    rmSync(path.join(resources, 'electron.icns'), { force: true })
+    writeFileSync(iconPath, icon)
   }
   for (const { key, value } of getDevHelperPlistPatches()) {
     setPlistValue(helperPlistPath, key, value)

@@ -20,7 +20,7 @@ import { useOnboardingFlow } from './use-onboarding-flow'
 import { OnboardingSkipConfirmationDialog } from './OnboardingSkipConfirmationDialog'
 import { OnboardingFooter } from './OnboardingFooter'
 import { shouldRequestOnboardingSkipConfirmation } from './onboarding-dismiss-target'
-import logo from '../../../../../resources/logo.svg'
+import { desktopLogo, isCjkDesktop } from '@/app-shell/desktop-brand'
 import { useTranslate } from '@/i18n/use-translate'
 import { addAppKeyListener, removeAppKeyListener } from '@/lib/keyboard/app-keyboard-router'
 import { isImeOwnedKeyboardEvent } from '@/lib/text-input/ime/ime-composition-keyboard-event'
@@ -159,10 +159,12 @@ export default function OnboardingFlow({
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-3 text-base font-semibold tracking-tight">
                 <img
-                  src={logo}
+                  src={desktopLogo}
                   alt=""
                   aria-hidden="true"
-                  className="h-7 w-auto shrink-0 invert dark:invert-0"
+                  className={
+                    isCjkDesktop ? 'size-8 shrink-0' : 'h-7 w-auto shrink-0 invert dark:invert-0'
+                  }
                 />
                 <span>{t('auto.components.onboarding.OnboardingFlow.a249f81538', 'Orca')}</span>
                 {stepIndex === 0 && canOpenCjk() && (
@@ -198,7 +200,12 @@ export default function OnboardingFlow({
 
             <div className="mt-8 shrink-0">
               {stepIndex === 0 && (
-                <div className="mb-2 text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground">
+                <div
+                  className={cn(
+                    'mb-2 text-xs font-medium tracking-[0.18em] text-muted-foreground',
+                    !isCjkDesktop && 'uppercase'
+                  )}
+                >
                   {t('auto.components.onboarding.OnboardingFlow.1b5e182e9f', 'Welcome to Orca')}
                 </div>
               )}

@@ -1,6 +1,7 @@
 import type { TOptions } from 'i18next'
 import { initReactI18next } from 'react-i18next'
 
+import { isCjkDesktop } from '../app-shell/desktop-brand'
 import enRuntimeRequired from './en-runtime-required.json'
 import deCatalogUrl from './locales/de.json?url'
 import esCatalogUrl from './locales/es.json?url'
@@ -70,6 +71,7 @@ function loadLocaleCatalog(language: string): Promise<Record<string, unknown>> |
 }
 
 const orcaI18n = createOrcaI18n({
+  cjkDesktop: isCjkDesktop,
   loadCatalog: loadLocaleCatalog,
   // Inline defaults cover most English; sync:localization-runtime-catalog retains plural/dynamic/edited entries. en.json remains the translator source for lazy catalogs.
   englishResources: enRuntimeRequired,
@@ -148,7 +150,14 @@ export async function loadRendererUiLanguage(language: UiLanguage): Promise<stri
     const completion = request.then((catalog) => {
       if (!i18n.hasResourceBundle(locale, 'translation')) {
         // Freshly parsed and never mutated, so skip i18next's defensive deep copy.
-        i18n.addResourceBundle(locale, 'translation', catalog, false, false, { skipCopy: true })
+        i18n.addResourceBundle(
+          locale,
+          'translation',
+          orcaI18n.desktopCatalog(catalog),
+          false,
+          false,
+          { skipCopy: true }
+        )
       }
       return locale
     })

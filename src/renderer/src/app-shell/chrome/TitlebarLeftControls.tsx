@@ -2,7 +2,7 @@ import { useCallback, useLayoutEffect, useRef, useState } from 'react'
 import { ArrowLeft, ArrowRight, LogIn, MoreHorizontal } from 'lucide-react'
 import { SidebarToggleIcon } from '@/components/icons/SidebarToggleIcon'
 import { CjkLauncher } from '@/components/orca-cjk/CjkLauncher'
-import logo from '../../../../../resources/logo.svg'
+import { desktopLogo, isCjkDesktop } from '@/app-shell/desktop-brand'
 import { useTranslate } from '@/i18n/use-translate'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { keepPaneFocusPressProps } from '@/lib/overlay-interaction/focus-keeping-press'
@@ -235,12 +235,18 @@ export function TitlebarLeftControls({ layout }: { layout: AppChromeLayout }): R
           </Tooltip>
         )}
         {hasCustomTitleBar && showLogo && (
-          <img src={logo} alt="" aria-hidden className="titlebar-logo" />
+          <img
+            src={desktopLogo}
+            alt=""
+            aria-hidden
+            className={isCjkDesktop ? 'ml-2.5 mr-1 size-5 shrink-0' : 'titlebar-logo'}
+          />
         )}
         {showSidebar && !hasCustomTitleBar && showAppName && !isSecondaryWindow && (
           <ContextMenu onOpenChange={setAppNameMenuOpen}>
             <ContextMenuTrigger asChild>
               <div className="titlebar-app-name" aria-label={t('auto.App.5096cbbc86', 'Orca')}>
+                {isCjkDesktop && <img src={desktopLogo} alt="" className="size-5 shrink-0" />}
                 <span className="titlebar-app-name-main">{t('auto.App.5096cbbc86', 'Orca')}</span>
               </div>
             </ContextMenuTrigger>

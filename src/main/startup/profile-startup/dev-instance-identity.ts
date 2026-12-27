@@ -8,8 +8,8 @@ const MAX_LABEL_LENGTH = 80
 
 export type DevInstanceIdentity = AppIdentity & {
   appUserModelId: string
-  // Keep the macOS safeStorage Keychain name stable across dev branches and distinct from production.
   appName: string
+  keychainName?: string
 }
 
 /** Electron fixes the Keychain service before ready. Rename dev only; packaged forks must retain their CFBundleName-derived encryption keys. */
@@ -79,9 +79,10 @@ export function getDevInstanceIdentity(
   const isCjk = env.ORCA_CJK_DEV === '1'
 
   return {
-    name: dockTitle,
-    // Keep one Keychain namespace per edition across branches.
-    appName: isCjk ? 'Orca-CJK' : `${BASE_APP_NAME} Dev`,
+    name: isCjk ? 'cjk' : dockTitle,
+    appName: isCjk ? 'cjk' : `${BASE_APP_NAME} Dev`,
+    // The name at ready time selects the Keychain service that holds existing credentials.
+    ...(isCjk ? { keychainName: 'Orca-CJK' } : {}),
     isDev: true,
     devLabel,
     devBranch: branch,

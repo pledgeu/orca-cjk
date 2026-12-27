@@ -32,7 +32,9 @@ const LAZY_LOCALE_LOADER_MAP = new Map<string, () => Promise<{ default: Record<s
 )
 
 // Initializes synchronously, so startup dialogs can translate before settings load.
+export const desktopName = process.defaultApp && process.env.ORCA_CJK_DEV === '1' ? 'cjk' : 'Orca'
 const orcaI18n = createOrcaI18n({
+  cjkDesktop: desktopName === 'cjk',
   loadCatalog: (language) => LAZY_LOCALE_LOADER_MAP.get(language)?.().then((mod) => mod.default),
   englishResources: {}
 })

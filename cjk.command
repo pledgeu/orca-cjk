@@ -3,11 +3,11 @@ set -eu
 cd -- "${0:A:h}"
 
 if [[ ! -f package.json && -d .git && "$(git config --bool core.sparseCheckout)" == true ]]; then
-  print '正在恢复当前版本的 Orca-CJK 源码…'
+  print '正在恢复当前版本的 cjk 源码…'
   git sparse-checkout disable
 fi
 if [[ ! -f config/scripts/development/launch/run-orca-cjk.mjs ]]; then
-  print -u2 '请在 Orca-CJK 仓库根目录启动。'
+  print -u2 '请在 cjk 仓库根目录启动。'
   exit 1
 fi
 
@@ -24,10 +24,10 @@ if ! node -e 'const [major, minor] = process.versions.node.split(".").map(Number
     done
   fi
   if ! command -v npm >/dev/null; then
-    print -u2 '需要 npm 来安装 Orca-CJK 工具链，请先安装 Node.js。'
+    print -u2 '需要 npm 来安装 cjk 工具链，请先安装 Node.js。'
     exit 1
   fi
-  print '正在为 Orca-CJK 安装指定版本的 Node、pnpm 和 Bun…'
+  print '正在为 cjk 安装指定版本的 Node、pnpm 和 Bun…'
   npm install --prefix "$toolchain" --no-audit --no-fund node@24.16.0 pnpm@12.18.0 bun@1.5.0
   rehash
 fi

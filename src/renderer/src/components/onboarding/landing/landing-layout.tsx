@@ -1,6 +1,6 @@
 import { ShortcutKeyCombo } from '../../ui/ShortcutKeyCombo'
 import type { ShortcutKeyComboDetails } from '@/lib/keyboard/useShortcutLabel'
-import logo from '../../../../../../resources/logo.svg'
+import { desktopLogo, isCjkDesktop } from '@/app-shell/desktop-brand'
 import { useTranslate } from '@/i18n/use-translate'
 
 export type LandingShortcutItem = {
@@ -16,16 +16,20 @@ export function LandingBrand(): React.JSX.Element {
   const t = useTranslate()
   return (
     <>
-      <div
-        className="flex items-center justify-center size-20 rounded-2xl @max-xs:size-12 @max-xs:rounded-xl border border-border/80 shadow-lg shadow-black/40"
-        style={{ backgroundColor: '#12181e' }}
-      >
-        <img
-          src={logo}
-          alt={t('auto.components.Landing.520304a067', 'Orca logo')}
-          className="size-12 @max-xs:size-7"
-        />
-      </div>
+      {isCjkDesktop ? (
+        <img src={desktopLogo} alt="" className="size-24 @max-xs:size-14" />
+      ) : (
+        <div
+          className="flex items-center justify-center size-20 rounded-2xl @max-xs:size-12 @max-xs:rounded-xl border border-border/80 shadow-lg shadow-black/40"
+          style={{ backgroundColor: '#12181e' }}
+        >
+          <img
+            src={desktopLogo}
+            alt={t('auto.components.Landing.520304a067', 'Orca logo')}
+            className="size-12 @max-xs:size-7"
+          />
+        </div>
+      )}
       <h1 className="text-4xl @max-xs:text-xl font-bold text-foreground tracking-tight">
         {t('auto.components.Landing.6ca6ff404e', 'ORCA')}
       </h1>

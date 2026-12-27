@@ -11,7 +11,7 @@ import {
   School,
   ScrollText
 } from 'lucide-react'
-import logo from '../../../../../../resources/logo.svg'
+import { desktopLogo, isCjkDesktop } from '@/app-shell/desktop-brand'
 import { DiscordIcon } from '../../icons/DiscordIcon'
 import { useAppStore } from '@/store/index'
 import { useAppStoreKey } from '@/store/use-app-store-keys'
@@ -120,10 +120,12 @@ export function MilestonesMenuItemContent({
       }
     >
       <img
-        src={logo}
+        src={desktopLogo}
         alt=""
         aria-hidden="true"
-        className="size-3.5 object-contain invert opacity-55 dark:invert-0"
+        className={
+          isCjkDesktop ? 'size-4' : 'size-3.5 object-contain invert opacity-55 dark:invert-0'
+        }
       />
       {t('auto.components.sidebar.SidebarSettingsHelpMenu.f8a2c91d4e', 'Milestones')}
       {progress === 'badge' ? (

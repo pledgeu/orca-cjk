@@ -1,3 +1,5 @@
+import { isCjkDesktop } from '@/app-shell/desktop-brand'
+import cjkIconUrl from '../../../../../../resources/cjk.png?url'
 import classicIconUrl from '../../../../../../resources/icon.png?url'
 import watercolorIconUrl from '../../../assets/app-icons/orca-watercolor-preview.webp?url'
 import blueIconUrl from '../../../assets/app-icons/orca-blue-preview.webp?url'
@@ -9,7 +11,7 @@ import {
 } from '../../../../../shared/app-lifecycle/identity/app-icon'
 
 export const APP_ICON_URLS = {
-  classic: classicIconUrl,
+  classic: isCjkDesktop ? cjkIconUrl : classicIconUrl,
   watercolor: watercolorIconUrl,
   blue: blueIconUrl
 } satisfies Record<BuiltInAppIconId, string>

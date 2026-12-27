@@ -1,5 +1,5 @@
-import { Workflow } from 'lucide-react'
 import type { OrcaCjkApi } from '#shared/orca-cjk'
+import cjkIcon from '../../../../../resources/cjk.png'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { Label } from '@/components/ui/label'
@@ -20,6 +20,8 @@ import { Actions } from './CjkActions'
 import { useCjkWorkbench } from './use-cjk-workbench'
 
 type Workbench = ReturnType<typeof useCjkWorkbench>
+
+const CJK_BRAND = 'cjk'
 
 function Setup({
   api,
@@ -191,9 +193,16 @@ export default function CjkWorkbench({
           className="min-h-0 flex-1"
         >
           <div className="flex flex-wrap items-center gap-3 border-b px-5 py-3 pr-12">
-            <div className="mr-auto flex items-center gap-2">
-              <Workflow className="size-4" />
-              <DialogTitle size="compact">{t('orcaCjk.title', 'Models & Skills')}</DialogTitle>
+            <div className="mr-auto">
+              <DialogTitle size="compact">
+                <span className="flex items-center gap-2">
+                  <img src={cjkIcon} alt="" draggable={false} className="size-6 shrink-0" />
+                  {CJK_BRAND}
+                  <span className="font-medium text-muted-foreground">
+                    {t('orcaCjk.title', 'Models & Skills')}
+                  </span>
+                </span>
+              </DialogTitle>
             </div>
             <DialogDescription className="sr-only">
               {t(
