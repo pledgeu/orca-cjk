@@ -1,66 +1,37 @@
-import { readFile } from 'node:fs/promises'
-import { join } from 'node:path'
-import { z } from 'zod'
-import { isFileMissing } from '#shared/errors/errno-code'
-import type { CjkConfig, CjkConnection, CjkProfile } from '#shared/orca-cjk'
-import { lazyZodSchema } from '#shared/schema/lazy-zod-schema'
+import { randomUUID } from 'node:crypto'
+import { lstat, readFile, writeFile } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
+import type { z } from 'zod'
+import { runKeyedSerializedOperation } from '#shared/concurrency/keyed-serialized-operations'
+import { hasErrorCode, isFileMissing } from '#shared/errors/errno-code'
+import type { CjkConfig, CjkConnection, CjkProfile, CjkRun, ModelInfo } from '#shared/orca-cjk'
 import { getSecretStore } from '#shared/secure-storage/secret-store'
-import { writeFileDurable, durableWriteTempPath } from '../../filesystem/durable-file-write'
-import { validateConnection } from '../../runtime/harness/gateway'
+import {
+  durableWriteTempPath,
+  syncDirectory,
+  writeFileDurable
+} from '../../filesystem/durable-file-write'
+import { GatewayError, listModels, validateConnection } from '../../runtime/harness/gateway'
+import { echoesCredential } from '../../runtime/harness/gateway-response'
+import {
+  isFresh,
+  observeModels,
+  refreshModels,
+  type ModelCache
+} from '../../runtime/harness/models/cache'
+import { connectionInput, parseConfig, persisted, savedConnection } from './profile-schema'
 
-const id = lazyZodSchema(() => z.string().trim().min(1).max(128))
-const name = lazyZodSchema(() => z.string().trim().min(1).max(60))
-const member = lazyZodSchema(() =>
-  z.object({
-    id,
-    keyId: id.optional(),
-    role: z.string().max(2000),
-    model: z.string().trim().max(256),
-    skillIds: z.array(id).max(50)
-  })
-)
-const skill = lazyZodSchema(() =>
-  z.object({
-    id,
-    name: z.string().trim().min(1).max(100),
-    content: z.string().min(1).max(32_000)
-  })
-)
-const config = lazyZodSchema(() =>
-  z.object({
-    mode: z.enum(['single', 'team', 'heming']),
-    members: z.array(member).min(1).max(12),
-    editor: member,
-    skills: z.array(skill).max(50),
-    concurrency: z.number().int().min(1).max(12),
-    maxCalls: z.number().int().min(1).max(25)
-  })
-)
-const connection = lazyZodSchema(() =>
-  z.object({
-    baseUrl: z.string().trim().min(1).max(2048),
-    apiKey: z.string().trim().min(1).max(8192)
-  })
-)
-const persisted = lazyZodSchema(() =>
-  z.object({
-    version: z.literal(1),
-    baseUrl: z.string().max(2048),
-    config: config.optional(),
-    keys: z.array(z.object({ id, name, sealed: z.string().min(1) })).max(12)
-  })
-)
+export { parseConfig } from './profile-schema'
 
-type KeyEntry = { id: string; name: string; sealed?: string; apiKey?: string }
-type Settings = { baseUrl: string; config?: CjkConfig; keys: KeyEntry[] }
-
-export function parseConfig(input: unknown): CjkConfig {
-  const result = config.safeParse(input)
-  if (!result.success) {
-    throw new Error('请检查成员、模型、Skill 内容与调用上限。')
-  }
-  return result.data
+type KeyEntry = ModelCache & {
+  id: string
+  name: string
+  baseUrl: string
+  revision: string
+  sealed?: string
+  apiKey?: string
 }
+type Settings = { baseUrl: string; config?: CjkConfig; keys: KeyEntry[] }
 
 async function seal(value: string): Promise<string | undefined> {
   const store = getSecretStore()
@@ -78,7 +49,7 @@ async function seal(value: string): Promise<string | undefined> {
   return undefined
 }
 
-async function unseal(entry: KeyEntry, baseUrl: string): Promise<string> {
+async function unseal(entry: KeyEntry): Promise<string> {
   if (entry.apiKey) {
     return entry.apiKey
   }
@@ -88,9 +59,13 @@ async function unseal(entry: KeyEntry, baseUrl: string): Promise<string> {
     const text = store.asyncProtection
       ? await store.asyncProtection.unsealAsync(cipher)
       : store.decryptString(cipher)
-    const saved = connection.extend({ id }).parse(JSON.parse(text))
-    // Bind the secret to the original endpoint even if the public profile file changes.
-    if (saved.baseUrl === baseUrl && saved.id === entry.id) {
+    const saved = savedConnection.parse(JSON.parse(text))
+    // Legacy sealed credentials predate key revisions but still bind the endpoint and ID.
+    if (
+      saved.baseUrl === entry.baseUrl &&
+      saved.id === entry.id &&
+      (saved.revision === undefined || saved.revision === entry.revision)
+    ) {
       return saved.apiKey
     }
   } catch {
@@ -99,8 +74,26 @@ async function unseal(entry: KeyEntry, baseUrl: string): Promise<string> {
   throw new Error('无法解锁该 Key。请检查系统钥匙串或重新连接。')
 }
 
+async function backupLegacy(file: string, original: Buffer): Promise<void> {
+  const backup = `${file}.v1.bak`
+  try {
+    await writeFile(backup, original, { flag: 'wx', mode: 0o600, flush: true })
+    await syncDirectory(dirname(file))
+  } catch (error) {
+    // A crash between backup and migration may leave a complete copy.
+    if (hasErrorCode(error, 'EEXIST') && (await lstat(backup).catch(() => null))?.isFile()) {
+      const previous = await readFile(backup).catch(() => null)
+      if (previous?.equals(original)) {
+        return
+      }
+    }
+    throw new Error('无法备份旧版配置，请检查 orca-cjk.json.v1.bak。')
+  }
+}
+
 export class CjkSettings {
   private readonly file: string
+  private readonly writes = new Map<string, Promise<void>>()
   private state: Settings = { baseUrl: '', keys: [] }
 
   constructor(profileDirectory: string) {
@@ -108,12 +101,33 @@ export class CjkSettings {
   }
 
   async load(): Promise<void> {
+    let original: Buffer
+    let saved: z.infer<typeof persisted>
     try {
-      this.state = persisted.parse(JSON.parse(await readFile(this.file, 'utf8')))
+      original = await readFile(this.file)
+      saved = persisted.parse(JSON.parse(original.toString('utf8')))
     } catch (error) {
-      if (!isFileMissing(error)) {
-        throw new Error('无法读取个人模型配置，请检查当前配置目录中的 orca-cjk.json。')
+      if (isFileMissing(error)) {
+        return
       }
+      throw new Error('无法读取个人模型配置，请检查当前配置目录中的 orca-cjk.json。')
+    }
+    if (
+      new Set(saved.keys.map((key) => key.id)).size !== saved.keys.length ||
+      (saved.keys.length > 0 && !saved.baseUrl && saved.version === 1)
+    ) {
+      throw new Error('无法读取个人模型配置，请检查当前配置目录中的 orca-cjk.json。')
+    }
+    if (saved.version === 1) {
+      await backupLegacy(this.file, original)
+      const keys = saved.keys.map((key) => ({
+        ...key,
+        baseUrl: saved.baseUrl,
+        revision: randomUUID()
+      }))
+      await this.update(() => ({ baseUrl: saved.baseUrl, config: saved.config, keys }))
+    } else {
+      this.state = saved
     }
   }
 
@@ -121,6 +135,9 @@ export class CjkSettings {
     const keys = this.state.keys.map((entry) => ({
       id: entry.id,
       name: entry.name,
+      baseUrl: entry.baseUrl,
+      revision: entry.revision,
+      models: entry.models,
       keyStorage: entry.sealed ? ('encrypted' as const) : ('session' as const)
     }))
     return {
@@ -131,19 +148,34 @@ export class CjkSettings {
     }
   }
 
-  private async commit(next: Settings): Promise<void> {
-    const keys = next.keys.flatMap(({ id, name, sealed }) => (sealed ? [{ id, name, sealed }] : []))
-    const data = JSON.stringify({ version: 1, baseUrl: next.baseUrl, config: next.config, keys })
-    try {
-      await writeFileDurable(durableWriteTempPath(this.file), this.file, data, 0o600)
-    } catch {
-      throw new Error('无法保存个人模型配置，请检查磁盘空间和目录权限。')
-    }
-    this.state = next
+  private update(change: (current: Settings) => Settings): Promise<void> {
+    return runKeyedSerializedOperation(this.writes, 'settings', async () => {
+      const next = change(this.state)
+      if (next === this.state) {
+        return
+      }
+      const keys = next.keys.flatMap(({ id, name, baseUrl, revision, sealed, models, fetchedAt }) =>
+        sealed ? [{ id, name, baseUrl, revision, sealed, models, fetchedAt }] : []
+      )
+      const data = JSON.stringify({ version: 2, baseUrl: next.baseUrl, config: next.config, keys })
+      if (
+        next.keys.some(
+          ({ apiKey }) => apiKey && echoesCredential(data, JSON.stringify(apiKey).slice(1, -1))
+        )
+      ) {
+        throw new Error('请从配置中移除 API Key。')
+      }
+      try {
+        await writeFileDurable(durableWriteTempPath(this.file), this.file, data, 0o600)
+      } catch {
+        throw new Error('无法保存个人模型配置，请检查磁盘空间和目录权限。')
+      }
+      this.state = next
+    })
   }
 
   async connect(input: unknown, remember: unknown, keyId = 'default', label = '默认 Key') {
-    const parsed = z.object({ connection, id, name }).safeParse({
+    const parsed = connectionInput.safeParse({
       connection: input,
       id: keyId,
       name: label
@@ -152,41 +184,111 @@ export class CjkSettings {
       throw new Error('请检查网关地址、Key 名称及凭据。')
     }
     const { baseUrl, apiKey } = validateConnection(parsed.data.connection)
-    if (this.state.keys.length && baseUrl !== this.state.baseUrl) {
-      throw new Error('请先移除现有 Key，再更换网关地址。')
+    const entry: KeyEntry = {
+      id: parsed.data.id,
+      name: parsed.data.name,
+      baseUrl,
+      revision: randomUUID()
     }
-    const keys = this.state.keys.filter((key) => key.id !== parsed.data.id)
-    if (keys.length >= 12 || keys.some((key) => key.name === parsed.data.name)) {
-      throw new Error('Key 名称需唯一，最多可以配置 12 把。')
+    if (
+      baseUrl.length > 2048 ||
+      [entry.id, entry.name].some((text) => echoesCredential(text, apiKey))
+    ) {
+      throw new Error('请检查网关地址、Key 名称及凭据。')
     }
-    const entry: KeyEntry = { id: parsed.data.id, name: parsed.data.name }
     if (remember) {
-      const payload = JSON.stringify({ baseUrl, apiKey, id: entry.id })
+      const payload = JSON.stringify({ baseUrl, apiKey, id: entry.id, revision: entry.revision })
       entry.sealed = await seal(payload).catch(() => undefined)
     }
     if (!entry.sealed) {
       entry.apiKey = apiKey
     }
-    await this.commit({ ...this.state, baseUrl, keys: [...keys, entry] })
+    await this.update((state) => {
+      const keys = state.keys.filter((key) => key.id !== entry.id)
+      if (keys.length >= 12 || keys.some((key) => key.name === entry.name)) {
+        throw new Error('Key 名称需唯一，最多可以配置 12 把。')
+      }
+      return { ...state, baseUrl, keys: [...keys, entry] }
+    })
     return this.profile()
   }
 
   async disconnect(keyId?: string) {
-    const keys = keyId === undefined ? [] : this.state.keys.filter((key) => key.id !== keyId)
-    await this.commit({ ...this.state, keys })
+    await this.update((state) => ({
+      ...state,
+      keys: keyId === undefined ? [] : state.keys.filter((key) => key.id !== keyId)
+    }))
     return this.profile()
   }
 
-  async connection(keyId = 'default'): Promise<CjkConnection> {
+  private key(keyId: string, revision?: string): KeyEntry {
     const entry = this.state.keys.find((key) => key.id === keyId)
     if (!entry) {
       throw new Error('所选 Key 未连接，请为成员和定稿人选择可用的 Key。')
     }
-    const baseUrl = this.state.baseUrl
-    return { baseUrl, apiKey: await unseal(entry, baseUrl) }
+    if (revision && entry.revision !== revision) {
+      throw new Error('连接已变更，请重试。')
+    }
+    return entry
+  }
+
+  async connection(keyId = 'default'): Promise<CjkConnection> {
+    const entry = this.key(keyId)
+    const apiKey = await unseal(entry)
+    return { baseUrl: this.key(keyId, entry.revision).baseUrl, apiKey }
+  }
+
+  async models(keyId = 'default', refresh = false): Promise<ModelInfo[]> {
+    const entry = this.key(keyId)
+    if (!refresh && entry.models && isFresh(entry)) {
+      return entry.models
+    }
+    const connection = await this.connection(keyId)
+    let ids: string[]
+    try {
+      ids = await listModels(connection, this.state.config?.timeoutMs)
+    } catch (error) {
+      if (error instanceof GatewayError && error.status && error.status < 500) {
+        throw error
+      }
+      const cached = this.key(keyId, entry.revision).models
+      if (cached?.length) {
+        return cached
+      }
+      throw error
+    }
+    await this.update((state) => {
+      const current = this.key(keyId, entry.revision)
+      const cache = refreshModels(current, ids)
+      return {
+        ...state,
+        keys: state.keys.map((key) => (key === current ? { ...key, ...cache } : key))
+      }
+    })
+    return this.key(keyId, entry.revision).models ?? []
+  }
+
+  recordCapabilities(run: CjkRun): Promise<void> {
+    const steps = run.steps.filter(
+      (step) =>
+        step.sent && !step.reused && (step.status === 'completed' || step.status === 'needs_repair')
+    )
+    return this.update((state) => {
+      if (!steps.length) {
+        return state
+      }
+      const keys = state.keys.map((key) => {
+        const observations = steps.filter((step) => step.keyId === key.id)
+        return observations.length
+          ? { ...key, models: observeModels(key, observations, run.snapshot?.stream) }
+          : key
+      })
+      return { ...state, keys }
+    })
   }
 
   saveConfig(config: CjkConfig): Promise<void> {
-    return this.commit({ ...this.state, config })
+    const valid = parseConfig(config)
+    return this.update((state) => ({ ...state, config: valid }))
   }
 }

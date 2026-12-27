@@ -1,113 +1,126 @@
-import { ArrowLeft, Play, Square, Workflow } from 'lucide-react'
+import { Workflow } from 'lucide-react'
 import type { OrcaCjkApi } from '#shared/orca-cjk'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { Label } from '@/components/ui/label'
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
 import { useTranslate } from '@/i18n/use-translate'
 import { Connection } from './CjkConnection'
-import { Results } from './CjkResults'
-import { Team } from './CjkTeam'
-import { useCjkWorkbench } from './use-cjk-workbench'
+import { Evaluation } from './CjkEvaluation'
+import { History } from './CjkHistory'
 import { Limits } from './CjkLimits'
+import { Estimate, Prices } from './CjkPrices'
+import { Results } from './CjkResults'
+import { Skills, updateSkill } from './CjkSkills'
+import { Team } from './CjkTeam'
+import { Template } from './CjkTemplate'
+import { Actions } from './CjkActions'
+import { useCjkWorkbench } from './use-cjk-workbench'
 
-function WorkbenchActions({
-  workbench
+type Workbench = ReturnType<typeof useCjkWorkbench>
+
+function Setup({
+  api,
+  workbench: w
 }: {
-  workbench: ReturnType<typeof useCjkWorkbench>
-}): React.JSX.Element {
+  api: OrcaCjkApi
+  workbench: Workbench
+}): React.JSX.Element | null {
   const t = useTranslate()
   const {
-    error,
-    viewResults,
-    run,
-    running,
-    stop,
-    setViewResults,
+    profile,
+    models,
+    config,
+    setConfig,
+    prompt,
     setPrompt,
+    attempted,
     setError,
-    authorCount,
-    modelCount,
-    calls,
-    busy,
-    connecting,
-    submit,
-    config
-  } = workbench
+    library,
+    changes
+  } = w
+  if (!profile) {
+    return null
+  }
   return (
-    <div className="space-y-2 border-t px-5 py-4">
-      {error && (
-        <p role="alert" className="wrap-anywhere text-xs text-destructive">
-          {error}
-        </p>
-      )}
-      {viewResults && run ? (
+    <>
+      <div className="space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div role="status" className="flex items-center gap-2 text-sm">
-            {running && <LoadingSpinner className="size-4" />}
-            {
-              {
-                running: t('orcaCjk.running', 'Running'),
-                completed: t('orcaCjk.completed', 'Completed'),
-                failed: t('orcaCjk.incomplete', 'Incomplete'),
-                cancelled: t('orcaCjk.cancelled', 'Canceled')
-              }[run.status]
-            }{' '}
-            · {t('orcaCjk.callsSent', 'Requests sent · {{calls}}', { calls: run.calls })}
-          </div>
-          {running ? (
-            <Button size="sm" variant="outline" onClick={() => void stop()}>
-              <Square className="size-3" />
-              {t('orcaCjk.stopAll', 'Stop all')}
-            </Button>
-          ) : (
-            <Button
-              size="sm"
-              onClick={() => {
-                setViewResults(false)
-                setPrompt('')
-                setError('')
-              }}
-            >
-              {t('orcaCjk.newTask', 'New task')}
-            </Button>
+          <Label htmlFor="cjk-task">{t('orcaCjk.prompt', 'Task')}</Label>
+          <Template api={api} config={config} />
+        </div>
+        <Textarea
+          id="cjk-task"
+          className="min-h-24 resize-y"
+          maxLength={64000}
+          placeholder={t(
+            'orcaCjk.promptPlaceholder',
+            'Describe the goal, supporting materials and expected output…'
           )}
-        </div>
-      ) : (
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="mr-auto">
-            <p className="text-sm">
-              {t(
-                'orcaCjk.plan',
-                'Authors {{members}} · Model IDs {{models}} · Planned requests {{calls}}',
-                { members: authorCount, models: modelCount, calls }
-              )}
-            </p>
-            <p className="text-xs text-muted-foreground">
-              {t(
-                'orcaCjk.costNote',
-                'Limits apply to request counts. Check your gateway for charges.'
-              )}
-            </p>
-          </div>
+          value={prompt}
+          aria-invalid={attempted && !prompt.trim()}
+          onChange={(e) => {
+            setPrompt(e.target.value)
+            setError('')
+          }}
+        />
+      </div>
+      <Team
+        config={config}
+        keys={profile.keys}
+        models={models}
+        library={library}
+        onManage={() => w.setPage('skills')}
+        attempted={attempted}
+        onChange={(next) => {
+          setConfig(next)
+          setError('')
+        }}
+      />
+      {changes.map(({ saved, latest, key }) => (
+        <div key={key} className="flex flex-wrap items-center gap-2 rounded-md border p-3">
+          <span role="status" className="mr-auto text-sm wrap-anywhere">
+            {latest
+              ? t('orcaCjk.changed', 'Skill changed')
+              : t('orcaCjk.missingFile', 'Skill unavailable in this library')}{' '}
+            · {saved.name} · {saved.digest?.slice(0, 8)}{' '}
+            {latest && <>→ {latest.digest?.slice(0, 8)}</>}
+          </span>
           <Button
-            size="sm"
-            variant="outline"
-            disabled={busy || connecting}
-            onClick={() => void submit(false)}
+            variant="ghost"
+            size="xs"
+            onClick={() => {
+              w.keepVersion(key)
+              setError('')
+            }}
           >
-            {t('orcaCjk.save', 'Save setup')}
+            {t('orcaCjk.keepVersion', 'Use saved version')}
           </Button>
-          <Button size="sm" disabled={busy || connecting} onClick={() => void submit(true)}>
-            {busy ? <LoadingSpinner /> : <Play />}
-            {config.mode === 'single'
-              ? t('orcaCjk.startSingle', 'Send')
-              : t('orcaCjk.start', 'Run team')}
+          <Button
+            variant="outline"
+            size="xs"
+            onClick={() => {
+              setConfig(updateSkill(config, saved, latest))
+              setError('')
+            }}
+          >
+            {latest
+              ? t('orcaCjk.useLatest', 'Use new version')
+              : t('orcaCjk.detach', 'Remove from setup')}
           </Button>
         </div>
-      )}
-    </div>
+      ))}
+      <Limits
+        config={config}
+        onChange={(next) => {
+          setConfig(next)
+          setError('')
+        }}
+      />
+      <Estimate config={config} prompt={prompt} prices={w.prices} profile={profile} />
+    </>
   )
 }
 
@@ -121,143 +134,184 @@ export default function CjkWorkbench({
   onOpenChange: (open: boolean) => void
 }): React.JSX.Element {
   const t = useTranslate()
-  const workbench = useCjkWorkbench(api)
+  const w = useCjkWorkbench(api, open)
   const {
     profile,
     setProfile,
-    models,
-    setModels,
     config,
     setConfig,
-    prompt,
-    setPrompt,
     run,
-    snapshot,
-    viewResults,
-    setViewResults,
-    editing,
-    setEditing,
-    connecting,
-    setConnecting,
-    attempted,
+    running,
+    page,
+    setPage,
     error,
     setError,
-    reload,
-    running,
-    stop
-  } = workbench
+    prices,
+    setPrices,
+    library,
+    setLibrary
+  } = w
+  const pages = {
+    setup: t('orcaCjk.setup', 'Setup'),
+    connections: t('orcaCjk.connections', 'Connections'),
+    skills: t('orcaCjk.skills', 'Skills'),
+    prices: t('orcaCjk.prices', 'Rates'),
+    results: t('orcaCjk.results', 'Results'),
+    history: t('orcaCjk.history', 'History'),
+    evaluation: t('orcaCjk.evaluation', 'Evaluation')
+  }
+  const panel =
+    'scrollbar-sleek min-h-0 space-y-5 overflow-y-auto px-5 py-4 data-[state=inactive]:hidden'
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         data-testid="orca-cjk-dialog"
         size="flush"
         surface="security"
-        className="flex max-h-[calc(100dvh-4rem)] flex-col overflow-hidden sm:max-w-[min(54rem,calc(100vw-2rem))]"
+        className="flex h-[min(45rem,calc(100dvh-3rem))] flex-col overflow-hidden sm:max-w-[min(58rem,calc(100vw-2rem))]"
       >
-        <div className="flex flex-wrap items-center gap-3 border-b px-5 py-4 pr-12">
-          <Workflow className="size-4" />
-          <DialogTitle className="mr-auto">{t('orcaCjk.title', 'Models & Skills')}</DialogTitle>
-          <DialogDescription className="sr-only">
-            {t(
-              'orcaCjk.description',
-              'Assign models and skills to work together on a text task using your gateway.'
+        <Tabs
+          value={page}
+          onValueChange={(id) => {
+            setPage(id)
+            setError('')
+          }}
+          className="min-h-0 flex-1 gap-0"
+        >
+          <div className="flex flex-wrap items-center gap-3 border-b px-5 py-3 pr-12">
+            <div className="mr-auto flex items-center gap-2">
+              <Workflow className="size-4" />
+              <DialogTitle size="compact">{t('orcaCjk.title', 'Models & Skills')}</DialogTitle>
+            </div>
+            <DialogDescription className="sr-only">
+              {t(
+                'orcaCjk.description',
+                'Assign models and skills to work together on a text task using your gateway.'
+              )}
+            </DialogDescription>
+            {profile && (
+              <div className="scrollbar-sleek max-w-full overflow-auto">
+                <TabsList size="sm" aria-label={t('orcaCjk.title', 'Models & Skills')}>
+                  {Object.entries(pages).map(([id, label]) => (
+                    <TabsTrigger
+                      key={id}
+                      value={id}
+                      disabled={w.busy || w.connecting || (id === 'results' && !run)}
+                    >
+                      {id === 'results' && running && <LoadingSpinner className="size-3" />}
+                      {label}
+                    </TabsTrigger>
+                  ))}
+                </TabsList>
+              </div>
             )}
-          </DialogDescription>
-          {run && !running && (
-            <Button
-              variant="ghost"
-              size="xs"
-              onClick={() => {
-                setViewResults(!viewResults)
-                setError('')
-              }}
-            >
-              {viewResults && <ArrowLeft />}
-              {viewResults
-                ? t('orcaCjk.back', 'Back to setup')
-                : t('orcaCjk.previous', 'Last result')}
-            </Button>
-          )}
-        </div>
-        {profile ? (
-          <>
-            <div
-              key={viewResults ? 'results' : 'settings'}
-              className="scrollbar-sleek min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-4"
-            >
-              {viewResults && run ? (
-                <Results
-                  run={run}
-                  snapshot={snapshot?.runId === run.id ? snapshot : undefined}
-                  onStop={(id) => void stop(id)}
+          </div>
+          {profile ? (
+            <>
+              <TabsContent value="setup" className={panel} inert={w.busy}>
+                <Setup api={api} workbench={w} />
+              </TabsContent>
+              <TabsContent value="connections" className={panel}>
+                <Connection
+                  api={api}
+                  profile={profile}
+                  onProfile={(next) => {
+                    setProfile(next)
+                    if (next.keys.length < profile.keys.length) {
+                      setPrices((list) =>
+                        list.filter((price) => next.keys.some((k) => k.id === price.keyId))
+                      )
+                    }
+                  }}
+                  onModels={(id, list) =>
+                    setProfile(
+                      (prev) =>
+                        prev && {
+                          ...prev,
+                          keys: prev.keys.map((k) => (k.id === id ? { ...k, models: list } : k))
+                        }
+                    )
+                  }
+                  busy={w.connecting}
+                  locked={running}
+                  onBusy={w.setConnecting}
                 />
+                {profile.keys.length > 0 && (
+                  <div className="flex justify-end">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={w.connecting}
+                      onClick={() => setPage('setup')}
+                    >
+                      {t('orcaCjk.back', 'Back to setup')}
+                    </Button>
+                  </div>
+                )}
+              </TabsContent>
+              <TabsContent value="skills" className={panel} forceMount>
+                <Skills
+                  api={api}
+                  config={config}
+                  library={library}
+                  onChange={setConfig}
+                  onLibrary={setLibrary}
+                />
+              </TabsContent>
+              <TabsContent value="prices" className={panel} forceMount>
+                <Prices
+                  api={api}
+                  profile={profile}
+                  prices={prices}
+                  onChange={setPrices}
+                  onConnect={() => setPage('connections')}
+                />
+              </TabsContent>
+              <TabsContent value="results" className={panel}>
+                {run && (
+                  <Results
+                    key={run.id}
+                    run={run}
+                    prices={prices}
+                    onStop={running ? (id) => void w.stop(id) : undefined}
+                    onRetry={w.retry}
+                  />
+                )}
+              </TabsContent>
+              <TabsContent value="history" className={panel}>
+                <History
+                  api={api}
+                  prices={prices}
+                  onRetry={w.retry}
+                  onDelete={w.forget}
+                  running={running}
+                  onLive={() => setPage('results')}
+                  onNew={() => setPage('setup')}
+                />
+              </TabsContent>
+              <TabsContent value="evaluation" className={panel}>
+                <Evaluation api={api} />
+              </TabsContent>
+              <Actions api={api} workbench={w} />
+            </>
+          ) : (
+            <div className="flex items-center gap-3 p-6 text-sm">
+              {error ? (
+                <>
+                  <p role="alert">{error}</p>
+                  <Button variant="outline" onClick={w.reload}>
+                    {t('orcaCjk.retry', 'Reload')}
+                  </Button>
+                </>
               ) : (
                 <>
-                  <Connection
-                    api={api}
-                    profile={profile}
-                    editing={editing}
-                    onEdit={(value) => {
-                      setEditing(value)
-                      setError('')
-                    }}
-                    onProfile={setProfile}
-                    models={models}
-                    onModels={(id, list) => setModels((prev) => ({ ...prev, [id]: list }))}
-                    busy={connecting}
-                    onBusy={setConnecting}
-                  />
-                  <Team
-                    config={config}
-                    keys={profile.keys}
-                    models={models}
-                    attempted={attempted}
-                    onChange={(next) => {
-                      setConfig(next)
-                      setError('')
-                    }}
-                  />
-                  <Limits config={config} onChange={setConfig} />
-                  <div className="space-y-2">
-                    <Label htmlFor="cjk-task">{t('orcaCjk.prompt', 'Task')}</Label>
-                    <Textarea
-                      id="cjk-task"
-                      className="min-h-24 resize-y"
-                      maxLength={64000}
-                      placeholder={t(
-                        'orcaCjk.promptPlaceholder',
-                        'Describe the goal, supporting materials and expected output…'
-                      )}
-                      value={prompt}
-                      aria-invalid={attempted && !prompt.trim()}
-                      onChange={(e) => {
-                        setPrompt(e.target.value)
-                        setError('')
-                      }}
-                    />
-                  </div>
+                  <LoadingSpinner className="size-4" />
+                  {t('orcaCjk.loading', 'Loading your settings…')}
                 </>
               )}
             </div>
-            <WorkbenchActions workbench={workbench} />
-          </>
-        ) : (
-          <div className="flex items-center gap-3 p-6 text-sm">
-            {error ? (
-              <>
-                <p role="alert">{error}</p>
-                <Button variant="outline" onClick={reload}>
-                  {t('orcaCjk.retry', 'Reload')}
-                </Button>
-              </>
-            ) : (
-              <>
-                <LoadingSpinner className="size-4" />
-                {t('orcaCjk.loading', 'Loading your settings…')}
-              </>
-            )}
-          </div>
-        )}
+          )}
+        </Tabs>
       </DialogContent>
     </Dialog>
   )

@@ -2,6 +2,11 @@ export type CjkSkill = {
   id: string
   name: string
   content: string
+  digest?: string
+  updatedAt?: number
+  source?: 'personal' | 'project' | 'paste'
+  description?: string
+  changed?: boolean
 }
 
 export type CjkMember = {
@@ -19,37 +24,140 @@ export type CjkConfig = {
   skills: CjkSkill[]
   concurrency: number
   maxCalls: number
+  requiredMembers?: string[]
+  reviewStyle?: 'batch' | 'per-draft'
+  reviewersPerDraft?: number
+  stream?: boolean
+  timeoutMs?: number
+  maxWaitMs?: number
+  temperature?: number
+  seed?: number
+  saveBodies?: boolean
+  sensitivity?: 'public' | 'personal' | 'sensitive'
 }
 
 export type CjkRequest = CjkConfig & { prompt: string }
 export type CjkConnection = { baseUrl: string; apiKey: string }
+export type ModelInfo = {
+  id: string
+  seenAt: number
+  capabilities?: { usage?: boolean; finishReason?: string; stream?: boolean }
+}
 export type CjkProfile = {
   baseUrl: string
   keyStorage: 'none' | 'session' | 'encrypted'
-  keys: { id: string; name: string; keyStorage: 'session' | 'encrypted' }[]
+  keys: {
+    id: string
+    name: string
+    keyStorage: 'session' | 'encrypted'
+    baseUrl: string
+    revision?: string
+    models?: ModelInfo[]
+  }[]
   config?: CjkConfig
+}
+export type PriceEntry = {
+  keyId: string
+  model: string
+  currency: string
+  inputPerMillion: number
+  outputPerMillion: number
+  cachedInputPerMillion?: number
+  updatedAt?: number
 }
 
 export type CjkStep = {
+  id: string
+  seq: number
   stage: 'draft' | 'review' | 'final'
   memberId: string
+  keyId: string
   model: string
-  status: 'queued' | 'running' | 'completed' | 'failed' | 'cancelled'
+  host: string
+  status:
+    | 'queued'
+    | 'running'
+    | 'completed'
+    | 'failed'
+    | 'cancelled'
+    | 'blocked'
+    | 'unknown'
+    | 'needs_repair'
+  sent: boolean
+  billed: 'known' | 'unknown' | 'none'
+  startedAt?: number
+  finishedAt?: number
+  finishReason?: string
+  streamed?: boolean
+  targetIds?: string[]
+  reused?: boolean
+  repeated?: boolean
+  errorCode?: string
   text?: string
   error?: string
   reviews?: { memberId: string; text: string }[]
   returnedModel?: string
   requestId?: string
-  usage?: { input?: number; output?: number; total?: number }
+  usage?: { input?: number; output?: number; total?: number; cached?: number }
+  costEstimate?: number
+  currency?: string
+  price?: PriceEntry
 }
 
+export type CjkSnapshot = Omit<CjkConfig, 'skills'> & { skills: Omit<CjkSkill, 'content'>[] }
 export type CjkRun = {
   id: string
-  status: 'running' | 'completed' | 'failed' | 'cancelled'
+  seq: number
+  mode: CjkConfig['mode']
+  startedAt: number
+  finishedAt?: number
+  status: 'running' | 'completed' | 'failed' | 'cancelled' | 'interrupted'
   steps: CjkStep[]
   calls: number
+  attempted: number
+  planned: number
+  sourceId?: string
+  snapshot?: CjkSnapshot
+  promptDigest?: string
+  connectionDigest?: string
+  prompt?: string
+  retryable?: boolean
+  costEstimate?: number
+  currency?: string
+  pinned?: boolean
   answer?: string
+  errorCode?: string
   error?: string
+}
+export type CjkRunSummary = {
+  id: string
+  createdAt: number
+  mode: CjkConfig['mode']
+  status: CjkRun['status']
+  callsAttempted: number
+  memberCount: number
+  pinned: boolean
+  preview: string
+  usage?: CjkStep['usage']
+  costEstimate?: number
+  currency?: string
+  unknownCharges: number
+}
+export type CjkEvalSummary = {
+  createdAt: number
+  questions: number
+  incomplete?: boolean
+  results: {
+    name: string
+    scored: number
+    calls: number
+    tokens: number | null
+    passRate: number | null
+    p95Ms: number
+    costPerSuccess: number | null
+    currency?: string
+    repeated: boolean
+  }[]
 }
 
 export type OrcaCjkApi = {
@@ -61,10 +169,25 @@ export type OrcaCjkApi = {
     name?: string
   ): Promise<CjkProfile>
   disconnect(keyId?: string): Promise<CjkProfile>
-  models(keyId?: string): Promise<string[]>
+  models(keyId?: string, refresh?: boolean): Promise<ModelInfo[]>
   saveConfig(config: CjkConfig): Promise<void>
   start(request: CjkRequest): Promise<CjkRun>
   current(): Promise<CjkRun | null>
   cancel(runId: string, memberId?: string): Promise<void>
   onProgress(callback: (run: CjkRun) => void): () => void
+  history(query?: { limit?: number; before?: string }): Promise<CjkRunSummary[]>
+  getRun(id: string): Promise<CjkRun | null>
+  deleteRun(id: string): Promise<void>
+  pinRun(id: string, pinned: boolean): Promise<void>
+  retryStep(id: string, seq: number, repair?: boolean): Promise<CjkRun>
+  exportRun(id: string, format: 'json' | 'markdown' | 'csv'): Promise<string>
+  saveExport(name: string, contents: string): Promise<boolean>
+  prices(): Promise<PriceEntry[]>
+  savePrice(entry: PriceEntry): Promise<void>
+  deletePrice(keyId: string, model: string): Promise<void>
+  listSkills(): Promise<CjkSkill[]>
+  importSkill(source: 'file' | 'paste', payload: string, name?: string): Promise<CjkSkill>
+  deleteSkill(id: string, expectedDigest?: string): Promise<void>
+  renameSkill(id: string, name: string, expectedDigest?: string): Promise<CjkSkill>
+  latestEval(): Promise<CjkEvalSummary | null>
 }

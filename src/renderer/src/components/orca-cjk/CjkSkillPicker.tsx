@@ -1,8 +1,7 @@
+// @protected-copy scope=file
 import { createNonSecureContextUuid } from '#shared/identifiers/non-secure-context-uuid'
-import { useRef, useState } from 'react'
-import { BookOpen, FileUp, Plus } from 'lucide-react'
-import { extractFrontMatter } from '#shared/markdown/markdown-front-matter'
-import { summarizeSkillMarkdown } from '#shared/skills/discovery/skill-metadata'
+import { useState } from 'react'
+import { BookOpen, Plus } from 'lucide-react'
 import type { CjkSkill } from '#shared/orca-cjk'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -11,21 +10,6 @@ import { Label } from '@/components/ui/label'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Textarea } from '@/components/ui/textarea'
 import { useTranslate } from '@/i18n/use-translate'
-
-async function parseSkillFile(file: File) {
-  if (file.size > 256 * 1024) {
-    throw new Error('File too large')
-  }
-  const text = await file.text()
-  const body = (extractFrontMatter(text)?.body ?? text).trim()
-  if (!body || body.length > 32_000) {
-    throw new Error('Invalid skill length')
-  }
-  return {
-    name: summarizeSkillMarkdown(text).name ?? file.name.replace(/\.md$/i, ''),
-    content: body
-  }
-}
 
 function SkillEditor({
   initial,
@@ -41,27 +25,10 @@ function SkillEditor({
   onDelete: () => void
 }): React.JSX.Element {
   const t = useTranslate()
-  const fileInput = useRef<HTMLInputElement>(null)
   const [name, setName] = useState(initial.name)
   const [content, setContent] = useState(initial.content)
   const [error, setError] = useState('')
-  const [importing, setImporting] = useState(false)
   const existing = skills.some((s) => s.id === initial.id)
-
-  async function readSkill(file: File): Promise<void> {
-    setImporting(true)
-    setError('')
-    try {
-      const skill = await parseSkillFile(file)
-      setName(skill.name)
-      setContent(skill.content)
-    } catch {
-      setError(
-        t('orcaCjk.importError', 'Use a UTF-8 Markdown file with a body of 1 to 32,000 characters.')
-      )
-    }
-    setImporting(false)
-  }
 
   function save(): void {
     if (!name.trim() || !content.trim() || name.length > 100) {
@@ -76,37 +43,12 @@ function SkillEditor({
   }
   return (
     <div className="space-y-3 p-3">
-      <div className="flex items-center justify-between gap-2">
-        <Label htmlFor="cjk-skill-name">{t('orcaCjk.skillName', 'Skill name')}</Label>
-        <input
-          hidden
-          type="file"
-          ref={fileInput}
-          accept=".md"
-          onChange={(e) => {
-            const file = e.target.files?.[0]
-            e.target.value = ''
-            if (file) {
-              void readSkill(file)
-            }
-          }}
-        />
-        <Button
-          variant="outline"
-          size="xs"
-          disabled={importing}
-          onClick={() => fileInput.current?.click()}
-        >
-          <FileUp />
-          {t('orcaCjk.import', 'Import SKILL.md')}
-        </Button>
-      </div>
+      <Label htmlFor="cjk-skill-name">{t('orcaCjk.skillName', 'Skill name')}</Label>
       <Input
         id="cjk-skill-name"
         maxLength={100}
         value={name}
         onChange={(e) => setName(e.target.value)}
-        disabled={importing}
       />
       <Label htmlFor="cjk-skill-content">{t('orcaCjk.instructions', 'Instructions')}</Label>
       <Textarea
@@ -115,14 +57,13 @@ function SkillEditor({
         maxLength={32000}
         value={content}
         onChange={(e) => setContent(e.target.value)}
-        disabled={importing}
       />
       <p className="text-xs text-muted-foreground">
         {existing
           ? t('orcaCjk.updateSkill', 'Changes and deletion affect everyone using this skill.')
           : t(
               'orcaCjk.textSkill',
-              'Only the file body is imported as text instructions for this member.'
+              'This text belongs to this setup. Use the Skills tab to manage shared files.'
             )}
       </p>
       {error && (
@@ -139,7 +80,7 @@ function SkillEditor({
         <Button variant="ghost" size="toolbar" onClick={onCancel}>
           {t('orcaCjk.cancel', 'Cancel')}
         </Button>
-        <Button variant="secondary" size="toolbar" disabled={importing} onClick={save}>
+        <Button variant="secondary" size="toolbar" onClick={save}>
           {existing
             ? t('orcaCjk.update', 'Apply changes')
             : t('orcaCjk.addSkill', 'Add and select')}
@@ -152,13 +93,17 @@ function SkillEditor({
 export function SkillPicker({
   label,
   skills,
+  library,
   selected,
   onChange,
   onSave,
+  onManage,
   onDelete
 }: {
   label: string
   skills: CjkSkill[]
+  library: CjkSkill[]
+  onManage: () => void
   selected: string[]
   onChange: (ids: string[]) => void
   onSave: (skill: CjkSkill) => void
@@ -166,6 +111,7 @@ export function SkillPicker({
 }): React.JSX.Element {
   const t = useTranslate()
   const [draft, setDraft] = useState<CjkSkill | null>(null)
+  const options = [...skills, ...library.filter((item) => !skills.some((s) => s.id === item.id))]
   const first = skills.find((s) => s.id === selected[0])
   return (
     <Popover onOpenChange={() => setDraft(null)}>
@@ -207,10 +153,13 @@ export function SkillPicker({
           />
         ) : (
           <>
-            <div className="flex items-center justify-between border-b p-2 pl-3">
+            <div className="flex flex-wrap items-center justify-between gap-1 border-b p-2 pl-3">
               <span className="text-sm font-medium">
                 {t('orcaCjk.skillsLabel', '{{label}} skills', { label })}
               </span>
+              <Button variant="ghost" size="xs" onClick={onManage}>
+                {t('orcaCjk.library', 'Skill library')}
+              </Button>
               <Button
                 variant="outline"
                 size="xs"
@@ -220,11 +169,17 @@ export function SkillPicker({
                 }
               >
                 <Plus />
-                {t('orcaCjk.newSkill', 'Create or import')}
+                {t('orcaCjk.newSkill', 'Add text')}
               </Button>
             </div>
+            <p className="px-3 pt-2 text-xs text-muted-foreground">
+              {t(
+                'orcaCjk.skillPrivacy',
+                'Selected instructions are sent to the model as text. Models can repeat them.'
+              )}
+            </p>
             <div className="p-1">
-              {skills.map((skill) => (
+              {options.map((skill) => (
                 <div
                   key={skill.id}
                   className="flex items-center gap-2 rounded-md px-2 py-1.5 hover:bg-accent"
@@ -232,19 +187,31 @@ export function SkillPicker({
                   <Label className="min-w-0 flex-1">
                     <Checkbox
                       checked={selected.includes(skill.id)}
-                      onCheckedChange={(checked) =>
+                      disabled={!skills.includes(skill) && skills.length >= 50}
+                      onCheckedChange={(checked) => {
+                        if (checked && !skills.includes(skill)) {
+                          onSave(skill)
+                          return
+                        }
                         onChange(
                           checked
                             ? [...selected, skill.id]
                             : selected.filter((id) => id !== skill.id)
                         )
-                      }
+                      }}
                     />
                     <span className="truncate">{skill.name}</span>
+                    {skill.digest && (
+                      <span className="font-mono text-xs text-muted-foreground">
+                        {skill.digest.slice(0, 8)}
+                      </span>
+                    )}
                   </Label>
-                  <Button variant="ghost" size="xs" onClick={() => setDraft(skill)}>
-                    {t('orcaCjk.edit', 'Edit')}
-                  </Button>
+                  {!skill.source && (
+                    <Button variant="ghost" size="xs" onClick={() => setDraft(skill)}>
+                      {t('orcaCjk.edit', 'Edit')}
+                    </Button>
+                  )}
                 </div>
               ))}
             </div>

@@ -1,15 +1,24 @@
-import type { CjkConnection, CjkStep } from '#shared/orca-cjk'
-import { readFetchResponseJsonWithinLimit } from '#shared/network/fetch-response-body'
+import { JsonTextStructureCapacityError } from '#shared/json-stream/json-text-structure-limit'
+import { waitForPromiseWithSignal } from '#shared/concurrency/abort-signal-reason'
+import {
+  FetchResponseBodyTooLargeError,
+  readFetchResponseJsonWithinLimit
+} from '#shared/network/fetch-response-body'
 import { isCanonicalIpv4Loopback } from '#shared/network/loopback-address'
+import { parseRetryAfterHeaderMs } from '#shared/network/retry-after-header'
+import type { CjkConfig, CjkConnection } from '#shared/orca-cjk'
 import { isPlainRecord } from '#shared/validation/plain-record'
 import { cancelUnreadResponseBody } from '../../lib/unread-response-body'
 import { getMainHttpClient } from '../../network/http-client'
+import { echoesCredential, readChatResponse, RESPONSE_BYTES, safeId } from './gateway-response'
 
 export class GatewayError extends Error {
   constructor(
     message: string,
     readonly status?: number,
-    readonly requestId?: string
+    readonly requestId?: string,
+    readonly code = 'invalid_response',
+    readonly retryAfterMs?: number
   ) {
     super(message)
   }
@@ -18,19 +27,20 @@ export class GatewayError extends Error {
 export function normalizeBaseUrl(value: string): string {
   const input = value.trim()
   const url = URL.parse(input)
+  const authority = /^https?:\/\/([^/]+)/i.exec(input)?.[1]
   if (
     !url ||
-    !/^https?:\/\//i.test(input) ||
+    !authority ||
+    authority.includes('@') ||
     /[?#\\\s]/.test(input) ||
     url.username ||
     url.password
   ) {
     throw new GatewayError('请填写完整的网关地址，移除用户名、密码、查询参数和片段。')
   }
-  const local =
-    url.hostname === 'localhost' ||
-    url.hostname === '[::1]' ||
-    isCanonicalIpv4Loopback(url.hostname)
+  // URL.parse also accepts shortened, hex and octal IPv4 addresses.
+  const host = authority.replace(/:\d+$/, '').toLowerCase()
+  const local = host === 'localhost' || host === '[::1]' || isCanonicalIpv4Loopback(host)
   if (url.protocol !== 'https:' && !local) {
     throw new GatewayError('网关需要 HTTPS。本机调试可以使用 localhost 或回环 IP。')
   }
@@ -42,58 +52,72 @@ export function normalizeBaseUrl(value: string): string {
 export function validateConnection(connection: CjkConnection): CjkConnection {
   const baseUrl = normalizeBaseUrl(connection.baseUrl)
   const apiKey = connection.apiKey.trim()
-  if (!/^[!-~]+$/.test(apiKey)) {
+  if (!/^[!-~]+$/.test(apiKey) || echoesCredential(baseUrl, apiKey)) {
     throw new GatewayError('请填写有效的 API Key。')
   }
   return { baseUrl, apiKey }
 }
 
-function echoesCredential(value: string, key: string): boolean {
-  return key.length >= 8
-    ? value.includes(key)
-    : value.trim() === key || value.includes(`Bearer ${key}`)
-}
-
-function safeId(value: unknown, key: string): string | undefined {
-  if (
-    typeof value !== 'string' ||
-    !value.trim() ||
-    value.length > 256 ||
-    echoesCredential(value, key)
-  ) {
-    return undefined
-  }
-  return value.trim()
-}
-
-function statusMessage(response: Response): string {
+function statusError(response: Response, key: string, requestId?: string): GatewayError {
   const { status } = response
   if (status >= 300 && status < 400) {
-    return '网关返回重定向，已拦截。请填写最终服务地址。'
+    return new GatewayError(
+      '网关返回重定向，已拦截。请填写最终服务地址。',
+      status,
+      requestId,
+      'redirect'
+    )
   }
-  if (status === 401 || status === 403) {
-    return `HTTP ${status}，请检查 Key 和模型访问权限。`
+  if (status === 401) {
+    return new GatewayError('HTTP 401，Key 无效或已失效。', status, requestId, 'invalid_key')
+  }
+  if (status === 403) {
+    return new GatewayError('HTTP 403，此 Key 无权访问该模型。', status, requestId, 'forbidden')
   }
   if (status === 429) {
-    const seconds = response.headers.get('retry-after')
-    const wait = seconds && /^\d{1,6}$/.test(seconds) ? `，请等待 ${seconds} 秒` : ''
-    return `HTTP 429，网关限流${wait}。`
+    const header = safeId(response.headers.get('retry-after'), key)
+    const delay =
+      header === '0' ? 0 : (parseRetryAfterHeaderMs(header, Number.MAX_SAFE_INTEGER) ?? undefined)
+    const wait = delay ? `，请等待 ${Math.ceil(delay / 1000)} 秒` : ''
+    return new GatewayError(`HTTP 429，网关限流${wait}。`, status, requestId, 'rate_limit', delay)
   }
-  return `网关请求失败（HTTP ${status}），请检查地址、模型和服务状态。`
+  return new GatewayError(
+    `网关请求失败（HTTP ${status}），请检查地址、模型和服务状态。`,
+    status,
+    requestId,
+    'http'
+  )
 }
 
-async function gatewayJson(
+type Callbacks = {
+  onDispatch?: () => void
+  onRequestId?: (id: string) => void
+  onText?: (text: string) => void
+}
+
+async function gatewayRequest<T>(
   { baseUrl, apiKey }: CjkConnection,
-  path: '/models' | '/chat/completions',
   signal: AbortSignal,
-  body?: string
-) {
+  read: (response: Response, requestId?: string) => Promise<T>,
+  body?: string,
+  callbacks: Callbacks = {}
+): Promise<T> {
   const headers = new Headers({ Authorization: `Bearer ${apiKey}` })
   if (body) {
     headers.set('Content-Type', 'application/json')
   }
   let requestId: string | undefined
-  try {
+  let dispatched = false
+  const dispatch = () => {
+    signal.throwIfAborted()
+    if (!dispatched) {
+      dispatched = true
+      callbacks.onDispatch?.()
+    }
+  }
+  const path = body ? '/chat/completions' : '/models'
+  async function send() {
+    signal.throwIfAborted()
     const response = await getMainHttpClient().fetch(`${baseUrl}${path}`, {
       method: body ? 'POST' : 'GET',
       headers,
@@ -101,31 +125,51 @@ async function gatewayJson(
       cache: 'no-store',
       redirect: 'manual',
       credentials: 'omit',
-      signal
+      signal,
+      beforeSend: dispatch
     })
-    requestId = safeId(response.headers.get('x-request-id'), apiKey)
-    if (!response.ok) {
+    if (signal.aborted) {
       await cancelUnreadResponseBody(response)
-      throw new GatewayError(statusMessage(response), response.status, requestId)
+      signal.throwIfAborted()
     }
-    const payload = await readFetchResponseJsonWithinLimit<unknown>(response, 4 * 1024 * 1024)
-    if (!isPlainRecord(payload)) {
-      throw new GatewayError('网关响应格式不正确。', undefined, requestId)
+    // A response also proves dispatch for injected clients without beforeSend.
+    dispatch()
+    requestId = safeId(response.headers.get('x-request-id'), apiKey)
+    if (requestId) {
+      callbacks.onRequestId?.(requestId)
     }
-    return { payload, requestId }
+    if (!response.ok) {
+      void cancelUnreadResponseBody(response)
+      throw statusError(response, apiKey, requestId)
+    }
+    return read(response, requestId)
+  }
+  try {
+    return await waitForPromiseWithSignal(send(), signal)
   } catch (error) {
     if (error instanceof GatewayError) {
       throw error
     }
-    const message = signal.aborted ? '网关请求已中止或超时。' : '网关连接中断或响应无效。'
-    throw new GatewayError(message, undefined, requestId)
+    if (signal.aborted) {
+      throw new GatewayError('网关请求已中止或超时。', undefined, requestId, 'timeout')
+    }
+    if (
+      error instanceof SyntaxError ||
+      error instanceof FetchResponseBodyTooLargeError ||
+      error instanceof JsonTextStructureCapacityError
+    ) {
+      throw new GatewayError('网关响应格式不正确或响应体过大。', undefined, requestId)
+    }
+    throw new GatewayError('网关连接中断，未能确认请求结果。', undefined, requestId, 'network')
   }
 }
 
-export async function listModels(connection: CjkConnection): Promise<string[]> {
+export async function listModels(connection: CjkConnection, timeoutMs = 30_000): Promise<string[]> {
   const gateway = validateConnection(connection)
-  const { payload } = await gatewayJson(gateway, '/models', AbortSignal.timeout(30_000))
-  if (!Array.isArray(payload.data)) {
+  const payload = await gatewayRequest(gateway, AbortSignal.timeout(timeoutMs), (response) =>
+    readFetchResponseJsonWithinLimit<unknown>(response, RESPONSE_BYTES)
+  )
+  if (!isPlainRecord(payload) || !Array.isArray(payload.data)) {
     throw new GatewayError('网关未返回有效的模型列表。请检查 Base URL。')
   }
   const models = new Set<string>()
@@ -138,56 +182,30 @@ export async function listModels(connection: CjkConnection): Promise<string[]> {
   return [...models]
 }
 
-function tokenCount(value: unknown): number | undefined {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined
-}
-
-function readUsage(value: unknown): CjkStep['usage'] {
-  if (!isPlainRecord(value)) {
-    return undefined
-  }
-  const input = tokenCount(value.prompt_tokens)
-  const output = tokenCount(value.completion_tokens)
-  const total =
-    tokenCount(value.total_tokens) ?? (input != null && output != null ? input + output : undefined)
-  return input == null && output == null && total == null ? undefined : { input, output, total }
-}
-
 export type ChatMessage = { role: 'system' | 'user'; content: string }
 
 export async function completeChat(
   gateway: CjkConnection,
   model: string,
   messages: ChatMessage[],
-  signal: AbortSignal
+  signal: AbortSignal,
+  options: Callbacks & Pick<CjkConfig, 'stream' | 'seed' | 'temperature' | 'timeoutMs'> = {}
 ) {
-  const { payload, requestId } = await gatewayJson(
+  const { stream = false, temperature, seed, timeoutMs = 180_000 } = options
+  const body = JSON.stringify({ model, messages, stream, temperature, seed })
+  if (
+    echoesCredential(model, gateway.apiKey) ||
+    messages.some(({ content }) => echoesCredential(content, gateway.apiKey))
+  ) {
+    throw new GatewayError('检测到凭据，不发送此请求。')
+  }
+  const deadline = AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)])
+  return gatewayRequest(
     gateway,
-    '/chat/completions',
-    AbortSignal.any([signal, AbortSignal.timeout(180_000)]),
-    JSON.stringify({ model, messages, stream: false })
+    deadline,
+    (response, id) =>
+      readChatResponse(response, gateway.apiKey, id, deadline, options.onText, options.onRequestId),
+    body,
+    options
   )
-  const receipt = {
-    returnedModel: safeId(payload.model, gateway.apiKey),
-    requestId: requestId ?? safeId(payload.id, gateway.apiKey),
-    usage: readUsage(payload.usage)
-  }
-  const choice: unknown = Array.isArray(payload.choices) ? payload.choices[0] : undefined
-  if (!isPlainRecord(choice) || !isPlainRecord(choice.message)) {
-    return { ...receipt, error: '网关未返回可用的文本结果。' }
-  }
-  const { content, tool_calls: tools, function_call: functionCall } = choice.message
-  if (functionCall || (Array.isArray(tools) && tools.length > 0)) {
-    return { ...receipt, error: '收到工具调用，本次纯文本任务已拒绝执行。' }
-  }
-  if (choice.finish_reason != null && choice.finish_reason !== 'stop') {
-    return { ...receipt, error: '模型输出被截断或受限，无法作为完整结果。' }
-  }
-  if (typeof content !== 'string' || !content.trim() || echoesCredential(content, gateway.apiKey)) {
-    return { ...receipt, error: '未收到可展示的文本，请检查网关和模型。' }
-  }
-  if (content.length > 256_000) {
-    return { ...receipt, error: '模型回复超出本机单条文本上限，无法继续汇总。' }
-  }
-  return { ...receipt, text: content.trim() }
 }

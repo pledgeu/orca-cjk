@@ -46,11 +46,26 @@ export function registerLazyRareIpcHandlers(store: Store): void {
       'orcaCjk:saveConfig',
       'orcaCjk:start',
       'orcaCjk:current',
-      'orcaCjk:cancel'
+      'orcaCjk:cancel',
+      'orcaCjk:history',
+      'orcaCjk:getRun',
+      'orcaCjk:deleteRun',
+      'orcaCjk:pinRun',
+      'orcaCjk:retryStep',
+      'orcaCjk:exportRun',
+      'orcaCjk:saveExport',
+      'orcaCjk:prices',
+      'orcaCjk:savePrice',
+      'orcaCjk:deletePrice',
+      'orcaCjk:listSkills',
+      'orcaCjk:importSkill',
+      'orcaCjk:deleteSkill',
+      'orcaCjk:renameSkill',
+      'orcaCjk:latestEval'
     ],
     async (ipc) => {
       const { registerCjkHandlers } = await import('../orca-cjk/handlers')
-      registerCjkHandlers(ipc, store.getProfileStorageDirectory())
+      registerCjkHandlers(ipc, store)
     }
   )
   registerLazyIpcHandleGroup(ORCA_UNINSTALL_IPC_CHANNELS, async (ipc) => {
