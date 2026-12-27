@@ -5,6 +5,8 @@ import type { prepareRepository } from './snapshot'
 import { changes, snapshot } from './snapshot'
 import type { ToolCall } from './stream'
 import { executeTool, safeOutput } from './tools'
+import type { ChatMessage } from '../gateway'
+import { budgetHint } from './prompt'
 import { createProgress } from './progress'
 import { readReceipt, verifyProject } from './verification'
 
@@ -92,8 +94,9 @@ export function createRepositoryActions(project: RepositoryProject, signal: Abor
       acceptance,
       verified: check ? ok : undefined
     })
+    const stable = ok ? content : content.replace(/(Ran \d+ tests? in )[\d.]+s\b/g, '$1<s>')
     const digest = createHash('sha256')
-      .update(JSON.stringify([name, args, content]))
+      .update(JSON.stringify([name, args, stable]))
       .digest('hex')
     const strategy = progress.record(receipt, digest, !!verified)
     if (strategy) {
@@ -139,14 +142,43 @@ export function createRepositoryActions(project: RepositoryProject, signal: Abor
     }
     return verified
   }
+  async function batch(
+    calls: ToolCall[],
+    tool: CjkWorkspaceTool,
+    messages: ChatMessage[],
+    publish: () => Promise<boolean>,
+    remaining: number
+  ) {
+    for (const call of calls) {
+      signal.throwIfAborted()
+      if (progress.blocked || !(await publish())) {
+        break
+      }
+      const content = await execute(call, tool)
+      messages.push({ role: 'tool', tool_call_id: call.id, content })
+    }
+    tool.plan ??= progress.steps(!!verified)
+    const budget = budgetHint(remaining, !!verified)
+    const hint = [progress.guidance(!!verified), budget && `[请求预算] ${budget}`]
+      .filter(Boolean)
+      .join('\n')
+    const last = messages.at(-1)
+    if (hint && last?.role === 'tool') {
+      messages[messages.length - 1] = {
+        ...last,
+        content: `${last.content}\n${hint}`
+      }
+    }
+  }
   return {
+    batch,
     execute,
     ready,
+    checkpoint: () => progress.describe(!!verified),
+    resetReferences: () => history.clear(),
     get verified() {
       return verified !== undefined
     },
-    checkpoint: () => progress.describe(!!verified),
-    resetReferences: () => history.clear(),
     get blocked() {
       return progress.blocked
     }

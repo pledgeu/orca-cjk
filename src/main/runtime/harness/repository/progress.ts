@@ -32,14 +32,83 @@ function recovery(command: Command): string {
   return '把失败步骤拆开，先用最小只读命令核查假设，再尝试不同的修复。'
 }
 
+// Shell summaries guide the next action. Only verifyProject may certify the files.
+function testSummary({ name, input, output }: Command) {
+  if (name !== 'shell') {
+    return
+  }
+  if (/\bunittest\b/.test(input)) {
+    const m = [...output.matchAll(/^Ran (\d+) tests? in [\d.]+s\s*^(OK\b|FAILED\b)/gm)].at(-1)
+    if (m && Number(m[1])) {
+      return { count: Number(m[1]), passed: m[2] === 'OK' }
+    }
+  }
+  if (/\bpytest\b/.test(input)) {
+    const m = output.match(/\b(\d+) (failed|passed)\b/)
+    if (m && Number(m[1])) {
+      return {
+        count: Number(m[1]),
+        passed: m[2] === 'passed' && !/\b\d+ (?:failed|errors?)\b/.test(output)
+      }
+    }
+  }
+  return undefined
+}
+
 export function createProgress(root: string) {
   const writes = new Set<string>()
   let plan: string[] = []
   let stage = '了解需求和相关代码，确认复现步骤'
+  let failing = 0
+  let passing = 0
+  let sinceChange = 0
+  function evidence() {
+    return [
+      failing && `曾观察到失败报告（${failing} 项测试）`,
+      passing && `Shell 最近报告通过（${passing} 项测试，仍需 verify）`
+    ]
+      .filter(Boolean)
+      .join('。')
+  }
+  function track(command: Command, verified: boolean) {
+    const report = testSummary(command)
+    if (
+      verified ||
+      command.name === 'verify' ||
+      ['write_file', 'edit_file'].includes(command.name) ||
+      (!command.ok && !report)
+    ) {
+      passing = 0
+      sinceChange = 0
+    } else if (report) {
+      if (report.passed && command.ok) {
+        passing = report.count
+      } else {
+        if (!report.passed) {
+          failing = Math.max(failing, report.count)
+        }
+        passing = 0
+      }
+      sinceChange = 0
+    } else if (passing) {
+      sinceChange++
+    }
+    return report
+  }
+  function next(verified: boolean) {
+    if (verified) {
+      return '已验证当前版本，请总结。'
+    }
+    if (passing) {
+      return '若已完成要求，请立即用 verify 复跑完整测试和必要样例。已有复现记录时无需重建旧版、重读整个仓库。若仍缺目标，先明确该缺口，只处理它。'
+    }
+    return stage
+  }
   let obstacle = ''
   let previous = ''
   let repetitions = 0
   let plansOnly = 0
+  const reads = new Set<string>()
 
   function setPlan(id: string, args: Record<string, unknown>, tool: CjkWorkspaceTool) {
     const text = (key: string) =>
@@ -57,8 +126,16 @@ export function createProgress(root: string) {
   }
 
   function record(command: Command, digest: string, verified: boolean) {
-    plansOnly = 0
     const { name, input, ok } = command
+    const report = track(command, verified)
+    if (ok && name === 'read_file' && !verified) {
+      if (!reads.has(digest)) {
+        reads.add(digest)
+        plansOnly = 0
+      }
+      return ''
+    }
+    plansOnly = 0
     if (!ok) {
       repetitions = previous === digest ? repetitions + 1 : 1
       previous = digest
@@ -69,9 +146,6 @@ export function createProgress(root: string) {
       }
       return obstacle
     }
-    if (name === 'read_file' && !verified) {
-      return ''
-    }
     previous = ''
     repetitions = 0
     if (verified) {
@@ -81,6 +155,9 @@ export function createProgress(root: string) {
       writes.add(input)
       stage = '检查修复效果，复查改动并运行 verify'
       obstacle = ''
+    } else if (report) {
+      obstacle = ''
+      stage = report.passed ? '复核结果并验收' : '定位首个失败断言，区分预期的旧版复现和当前缺陷。'
     } else if (name === 'shell') {
       stage = obstacle ? '核对诊断结果，修复后重跑失败步骤' : '核对已完成的工作，完成剩余修改和验证'
     }
@@ -89,15 +166,25 @@ export function createProgress(root: string) {
   return {
     setPlan,
     record,
+    guidance(verified: boolean) {
+      if (verified || !passing || (sinceChange > 0 && sinceChange % 2 !== 0)) {
+        return ''
+      }
+      return `[执行提示] ${evidence()}。${next(false)}`
+    },
+    steps(verified: boolean) {
+      return [evidence(), next(verified)].filter(Boolean)
+    },
     describe(verified: boolean) {
       return [
-        plan.length && `模型计划（自述） ${plan.join(' / ')}`,
+        plan.length && `先前计划（可能已过时，以后续工具结果为准） ${plan.join(' / ')}`,
         writes.size &&
           `文件工具写过 ${[...writes]
             .slice(-12)
             .map((p) => p.slice(0, 120))
             .join(', ')}`,
-        verified ? '已验证当前版本，请总结。' : `当前版本未验证。${stage}`,
+        evidence(),
+        verified ? next(true) : `当前版本未验证。${next(false)}`,
         obstacle && `最近的失败处理建议 ${obstacle}`
       ]
         .filter(Boolean)

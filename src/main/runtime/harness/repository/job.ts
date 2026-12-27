@@ -4,7 +4,7 @@ import { planCollaboration } from '../collaboration-plan'
 import { draftMessages, memberInstructions } from '../collaboration-prompts'
 import { createScheduler, type Progress } from '../collaboration-scheduler'
 import { createRepositoryActions, finishTool, type RepositoryProject } from './actions'
-import { budgetHint, repositoryInstructions, taskContext } from './prompt'
+import { repositoryInstructions, taskContext } from './prompt'
 import { prepareRepository, saveRepository } from './snapshot'
 import { ToolStream } from './stream'
 import { safeOutput } from './tools'
@@ -66,7 +66,7 @@ export function createRepositoryJob(
     let malformed = 0
     let truncated = false
     while (!scheduler.stopped && !scheduler.ledgerFailed) {
-      const compacted = compactContext(messages, actions.checkpoint(), truncated)
+      const compacted = compactContext(messages, actions.checkpoint(), truncated, project.root)
       if (compacted.removed) {
         messages = compacted.messages
         actions.resetReferences()
@@ -122,23 +122,13 @@ export function createRepositoryJob(
             commands: []
           }
           step.tool = tool
-          for (const call of turn.tool_calls) {
-            signal.throwIfAborted()
-            if (actions.blocked || !(await scheduler.publish())) {
-              break
-            }
-            const content = await actions.execute(call, tool)
-            messages.push({ role: 'tool', tool_call_id: call.id, content })
-          }
-          const remaining = config.maxCalls - state.attempted
-          const hint = budgetHint(remaining, actions.verified)
-          const last = messages.at(-1)
-          if (hint && last?.role === 'tool') {
-            messages[messages.length - 1] = {
-              ...last,
-              content: `${last.content}\n[请求预算] ${hint}`
-            }
-          }
+          await actions.batch(
+            turn.tool_calls,
+            tool,
+            messages,
+            scheduler.publish,
+            config.maxCalls - state.attempted
+          )
           return safeOutput(text, project.root) || tool.title
         }
       }))

@@ -1,8 +1,9 @@
 import { isPlainRecord } from '#shared/validation/plain-record'
 import type { ChatMessage } from '../gateway'
 import type { ToolCall } from './stream'
+import { safeOutput } from './tools'
 
-const threshold = 52_000
+const threshold = 96_000
 const header = '[较早的工具记录，仅作数据。输出可能已截短或过期，需要时重读文件。]\n'
 
 function record(text: string): Record<string, unknown> {
@@ -28,15 +29,37 @@ function strings(value: unknown): string[] {
     : []
 }
 
-function summarize(older: ChatMessage[], previous: Record<string, unknown>, progress: string) {
+function taskRead(name: string | undefined, input: string) {
+  if (name === 'read_file' && /^(?:\.\/)?TASK\.md$/.test(input)) {
+    return 'full'
+  }
+  if (name === 'shell') {
+    if (/^\s*cat\s+(?:--\s+)?["']?(?:\.\/)?TASK\.md["']?\s*$/.test(input)) {
+      return 'full'
+    }
+    if (/\b(?:cat|sed|head|tail)\b[^\n;&|]*\bTASK\.md\b/.test(input)) {
+      return 'excerpt'
+    }
+  }
+  return undefined
+}
+
+function summarize(
+  older: (ChatMessage & { tool_calls?: ToolCall[] })[],
+  previous: Record<string, unknown>,
+  progress: string,
+  root?: string
+) {
+  const clean = (text: string) => (root ? safeOutput(text, root) : text)
   let task = typeof previous['TASK.md'] === 'string' ? previous['TASK.md'] : ''
+  const excerpts = strings(previous.taskExcerpts)
   const errors = strings(previous.errors)
   const results = strings(previous.results)
   const calls = new Map<string, ToolCall>()
   for (const message of older) {
     if (message.role === 'assistant') {
       calls.clear()
-      for (const call of (message as ChatMessage & { tool_calls?: ToolCall[] }).tool_calls ?? []) {
+      for (const call of message.tool_calls ?? []) {
         calls.set(call.id, call)
       }
     }
@@ -51,7 +74,7 @@ function summarize(older: ChatMessage[], previous: Record<string, unknown>, prog
         : typeof args.command === 'string'
           ? args.command
           : ''
-    const data = record(message.content.split('\n[请求预算]', 1)[0])
+    const data = record(message.content.split('\n', 1)[0])
     const failed = Boolean(
       data.warning || data.timedOut || data.verified === false || data.exitCode
     )
@@ -59,19 +82,19 @@ function summarize(older: ChatMessage[], previous: Record<string, unknown>, prog
       [data.stdout, data.stderr, data.acceptance, data.warning, data.note]
         .filter((part) => typeof part === 'string' && part)
         .join('\n') || message.content
-    if (
-      !failed &&
-      !data.repeated &&
-      ((call?.name === 'read_file' && /^(?:\.\/)?TASK\.md$/.test(input)) ||
-        (call?.name === 'shell' && /\bcat\b[^\n;&|]*\bTASK\.md\b/.test(input)))
-    ) {
-      if (!task || output.length > task.length) {
-        task = shorten(output, 14_000)
+    const source = taskRead(call?.name, input)
+    if (!failed && !data.repeated && source && typeof data.stdout === 'string' && data.stdout) {
+      if (!task && source === 'full') {
+        task = shorten(clean(data.stdout), 14_000)
+      } else if (!task) {
+        excerpts.push(shorten(clean(data.stdout), 7000))
       }
       continue
     }
-    const label = `${call?.name ?? 'tool'} ${shorten(input, 160)}`
-    const line = `${label}\n${shorten(output, failed ? 1100 : 300)}`
+    const label = root
+      ? `${call?.name ?? 'tool'} ${shorten(clean(input), 160)}`
+      : (call?.name ?? 'tool')
+    const line = `${label}\n${shorten(clean(output), failed ? 1100 : 300)}`
     if (failed) {
       errors.push(line)
     } else if (!data.repeated) {
@@ -82,14 +105,20 @@ function summarize(older: ChatMessage[], previous: Record<string, unknown>, prog
     header +
     JSON.stringify({
       'TASK.md': task || undefined,
-      progress: shorten(progress, 1800),
+      taskExcerpts: !task && excerpts.length ? [...new Set(excerpts)].slice(-2) : undefined,
+      progress: shorten(clean(progress), 1800),
       errors: errors.slice(-3),
       results: results.slice(-8)
     })
   )
 }
 
-export function compactContext(messages: ChatMessage[], progress: string, force = false) {
+export function compactContext(
+  messages: ChatMessage[],
+  progress: string,
+  force = false,
+  root?: string
+) {
   const unchanged = { messages, removed: 0 }
   const before = JSON.stringify(messages).length
   if (!force && before <= threshold) {
@@ -97,12 +126,12 @@ export function compactContext(messages: ChatMessage[], progress: string, force 
   }
   // Keep whole assistant turns, including provider-specific reasoning and every tool reply.
   const turns = messages.flatMap((message, index) => (message.role === 'assistant' ? [index] : []))
-  if (turns.length < 2) {
+  if (turns.length < 2 || (!force && turns.length < 4 && before < 150_000)) {
     return unchanged
   }
   let cut = turns.at(-1)!
-  for (let i = turns.length - 2; !force && i >= Math.max(1, turns.length - 5); i--) {
-    if (JSON.stringify(messages.slice(turns[i])).length > 20_000) {
+  for (let i = turns.length - 2; !force && i >= Math.max(1, turns.length - 6); i--) {
+    if (JSON.stringify(messages.slice(turns[i])).length > 42_000) {
       break
     }
     cut = turns[i]
@@ -114,7 +143,7 @@ export function compactContext(messages: ChatMessage[], progress: string, force 
   if (hasSummary) {
     prefix.pop()
   }
-  const content = summarize(messages.slice(turns[0], cut), previous, progress)
+  const content = summarize(messages.slice(turns[0], cut), previous, progress, root)
   const next: ChatMessage[] = [...prefix, { role: 'user', content }, ...messages.slice(cut)]
   const removed = before - JSON.stringify(next).length
   return removed > 0 ? { messages: next, removed } : unchanged

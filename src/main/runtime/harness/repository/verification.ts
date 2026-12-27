@@ -60,16 +60,19 @@ function verificationCommands(input: string) {
   return commands.map((part) => part.trim().replace(/^(?:[A-Za-z_]\w*=\S+\s+)*/, ''))
 }
 
+function reportsAllSkipped(data: Receipt) {
+  const log = [data.stdout, data.stderr].join('\n')
+  const suites = [...log.matchAll(/^Ran (\d+) tests?\b/gm)]
+  const skipped = [...log.matchAll(/^OK \(skipped=(\d+)\)/gm)]
+  return suites.length > 0 && suites.every((m, i) => m[1] === skipped[i]?.[1])
+}
+
 function verificationIssue(command: string, data: Receipt): string | undefined {
   const log = [data.stdout, data.stderr].join('\n')
   if (/^(?:Ran 0 tests?\b|NO TESTS RAN|FAILED(?:\s+\(|$)|=*\s*no tests ran\b)/im.test(log)) {
     return '测试套件为空或报告了失败。请确认测试路径并检查真实结果。'
   }
   const suites = [...log.matchAll(/^Ran (\d+) tests?\b/gm)]
-  const skipped = [...log.matchAll(/^OK \(skipped=(\d+)\)/gm)]
-  if (suites.length && suites.every((m, i) => m[1] === skipped[i]?.[1])) {
-    return '全部测试均已跳过，请运行有效断言。'
-  }
   const checks = verificationCommands(command)
   if (!checks.length) {
     return '请用一行 && 串联检查，勿将失败的退出状态覆盖。多行逻辑请写入检查脚本。'
@@ -128,6 +131,10 @@ export async function verifyProject(project: Project, command: string, signal: A
     const acceptance = await acceptUnittest(project, clean.files, signal)
     if (acceptance?.warning) {
       return { data, ...acceptance }
+    }
+    // Unittest includes skipped subtests and class fixtures in its textual skip count.
+    if (!acceptance && reportsAllSkipped(data)) {
+      return { data, warning: '全部测试均已跳过，请运行有效断言。' }
     }
     if (changes(clean.files, (await snapshot(project.root, signal)).files).length) {
       return { data, warning: '项目在测试期间发生变化，请重新验证。' }
