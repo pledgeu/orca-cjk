@@ -197,21 +197,19 @@ export function useCjkChat(
 
   async function openHistory(id: string) {
     setBusy(true)
-    try {
-      const list = await readThread(api, workspaceId, id)
-      const tail = list.at(-1)
-      if (!tail) {
-        setError(t('orcaCjk.noRun', 'Run no longer available. Refresh the history.'))
-        return
-      }
-      selection.clear()
-      setTurns([...list.slice(0, -1), newer(tail, progress.current)])
-      setChoice(modelOf(tail))
-    } catch (reason) {
-      setError(actionError(t, reason))
-    } finally {
-      setBusy(false)
-    }
+    await readThread(api, workspaceId, id)
+      .then((list) => {
+        const tail = list.at(-1)
+        if (!tail) {
+          setError(t('orcaCjk.noRun', 'Run no longer available. Refresh the history.'))
+          return
+        }
+        selection.clear()
+        setTurns([...list.slice(0, -1), newer(tail, progress.current)])
+        setChoice(modelOf(tail))
+      })
+      .catch((reason: unknown) => setError(actionError(t, reason)))
+      .finally(() => setBusy(false))
   }
 
   async function send() {
@@ -233,28 +231,26 @@ export function useCjkChat(
     }
     setBusy(true)
     setError('')
-    try {
-      const result = await api
-        .start({
-          ...config,
-          prompt: draft,
-          workspaceId,
-          parentId,
-          ...(documents && { documentsId: documents.id, stream: false })
-        })
-        .finally(documents ? selection.clear : undefined)
-      if (result.workspaceId !== workspaceId) {
-        setError(t('orcaCjk.noRun', 'Run no longer available. Refresh the history.'))
-        return
-      }
-      const started = newer(result, progress.current)
-      setDraft((value) => (value === draft ? '' : value))
-      setTurns((list) => [...(newConnection ? [] : list), started])
-    } catch (reason) {
-      setError(actionError(t, reason))
-    } finally {
-      setBusy(false)
-    }
+    await api
+      .start({
+        ...config,
+        prompt: draft,
+        workspaceId,
+        parentId,
+        ...(documents && { documentsId: documents.id, stream: false })
+      })
+      .finally(documents ? selection.clear : undefined)
+      .then((result) => {
+        if (result.workspaceId !== workspaceId) {
+          setError(t('orcaCjk.noRun', 'Run no longer available. Refresh the history.'))
+          return
+        }
+        const started = newer(result, progress.current)
+        setDraft((value) => (value === draft ? '' : value))
+        setTurns((list) => [...(newConnection ? [] : list), started])
+      })
+      .catch((reason: unknown) => setError(actionError(t, reason)))
+      .finally(() => setBusy(false))
   }
 
   async function stop() {

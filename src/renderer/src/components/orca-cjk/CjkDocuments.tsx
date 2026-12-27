@@ -60,10 +60,9 @@ export function useCjkDocuments(
       if (!signal.aborted) {
         setError(actionError(t, reason))
       }
-    } finally {
-      if (!signal.aborted) {
-        setChoosing(false)
-      }
+    }
+    if (!signal.aborted) {
+      setChoosing(false)
     }
   }
 

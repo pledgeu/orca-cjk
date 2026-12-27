@@ -201,44 +201,46 @@ export function ChatModels({ chat }: { chat: Chat }): React.JSX.Element {
         side="top"
         align="start"
         wheelScroll
-        className="scrollbar-sleek max-h-[var(--radix-popover-content-available-height)] w-96 max-w-[calc(100vw-2rem)] overflow-y-auto"
+        className="w-96 max-w-[calc(100vw-2rem)]"
       >
-        {profile && (!key || connecting) ? (
-          <div className="p-3">
-            <Connection
-              api={chat.api}
-              profile={profile}
-              busy={connecting}
-              locked={chat.running}
-              onBusy={chat.setConnecting}
-              onProfile={chat.setProfile}
-              onModels={(id, models) =>
-                chat.setProfile(
-                  (prev) =>
-                    prev && {
-                      ...prev,
-                      keys: prev.keys.map((k) => (k.id === id ? { ...k, models } : k))
-                    }
-                )
-              }
-            />
+        <div className="scrollbar-sleek max-h-[var(--radix-popover-content-available-height)] overflow-y-auto">
+          {profile && (!key || connecting) ? (
+            <div className="p-3">
+              <Connection
+                api={chat.api}
+                profile={profile}
+                busy={connecting}
+                locked={chat.running}
+                onBusy={chat.setConnecting}
+                onProfile={chat.setProfile}
+                onModels={(id, models) =>
+                  chat.setProfile(
+                    (prev) =>
+                      prev && {
+                        ...prev,
+                        keys: prev.keys.map((k) => (k.id === id ? { ...k, models } : k))
+                      }
+                  )
+                }
+              />
+            </div>
+          ) : (
+            <ModelList chat={chat} />
+          )}
+          <div className="border-t p-1">
+            <Button
+              variant="ghost"
+              size="toolbar"
+              disabled={connecting}
+              onClick={() => {
+                setModelsOpen(false)
+                openCjk()
+              }}
+            >
+              <SlidersHorizontal />
+              {t('orcaCjk.title', 'Models & Skills')}
+            </Button>
           </div>
-        ) : (
-          <ModelList chat={chat} />
-        )}
-        <div className="border-t p-1">
-          <Button
-            variant="ghost"
-            size="toolbar"
-            disabled={connecting}
-            onClick={() => {
-              setModelsOpen(false)
-              openCjk()
-            }}
-          >
-            <SlidersHorizontal />
-            {t('orcaCjk.title', 'Models & Skills')}
-          </Button>
         </div>
       </PopoverContent>
     </Popover>

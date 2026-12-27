@@ -249,11 +249,11 @@ export function useCjkWorkbench(api: OrcaCjkApi, open: boolean) {
         }
       }
       if (documents) {
-        try {
-          showRun(await api.start({ ...config, prompt, documentsId: documents.id, stream: false }))
-        } finally {
-          selection.clear()
-        }
+        showRun(
+          await api
+            .start({ ...config, prompt, documentsId: documents.id, stream: false })
+            .finally(selection.clear)
+        )
       } else {
         showRun(await api.start({ ...config, prompt }))
       }

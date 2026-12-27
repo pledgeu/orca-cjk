@@ -70,28 +70,31 @@ function Composer({ chat }: { chat: Chat }): React.JSX.Element {
     <div className="mx-auto w-full max-w-3xl space-y-2">
       <div className="space-y-2 rounded-xl border border-border bg-card p-2.5 text-card-foreground shadow-xs focus-within:border-ring">
         <Attachments chat={chat} />
-        <Textarea
-          autoFocus
-          data-testid="orca-cjk-chat-input"
-          className="block max-h-44 min-h-14 field-sizing-content resize-none border-0 px-2 py-1.5 text-base leading-relaxed shadow-none focus-visible:ring-0 md:text-base dark:bg-transparent"
-          rows={2}
-          maxLength={64000}
-          aria-label={prompt}
-          placeholder={prompt}
-          value={draft}
-          onChange={(e) => {
-            chat.setDraft(e.target.value)
-            chat.setError('')
-          }}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-              e.preventDefault()
-              if (!e.repeat) {
-                void chat.send()
+        <div className="px-2 py-1.5">
+          <Textarea
+            variant="composite"
+            autoFocus
+            data-testid="orca-cjk-chat-input"
+            className="block max-h-44 min-h-14 field-sizing-content"
+            rows={2}
+            maxLength={64000}
+            aria-label={prompt}
+            placeholder={prompt}
+            value={draft}
+            onChange={(e) => {
+              chat.setDraft(e.target.value)
+              chat.setError('')
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault()
+                if (!e.repeat) {
+                  void chat.send()
+                }
               }
-            }
-          }}
-        />
+            }}
+          />
+        </div>
         <div className="flex min-w-0 items-center gap-1.5">
           <Button
             size="toolbar"
