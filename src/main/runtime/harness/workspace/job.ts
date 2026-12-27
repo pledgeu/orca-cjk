@@ -14,8 +14,8 @@ export function createWorkspaceJob(
   documents: WorkspaceDocuments,
   history: ChatMessage[] = []
 ) {
-  if (request.mode !== 'single' || request.maxCalls < 3) {
-    throw new Error('工作区文档任务需要单模型和至少 3 次请求额度。')
+  if (request.mode !== 'single' || request.maxCalls < 2) {
+    throw new Error('工作区文档任务需要单模型和至少 2 次请求额度。')
   }
   const { state, config, gateways, authors, queue, drafts } = planCollaboration(id, connections, {
     ...request,
@@ -33,7 +33,7 @@ export function createWorkspaceJob(
   let execution: Promise<CjkRun> | undefined
   state.workspace = true
   state.retryable = false
-  state.planned = 3
+  state.planned = 2
 
   function fail(code: string, reason: string) {
     state.status = controller.signal.aborted ? 'cancelled' : 'failed'
@@ -45,14 +45,19 @@ export function createWorkspaceJob(
     let step = drafts[0]
     while (!scheduler.stopped && !scheduler.ledgerFailed) {
       await scheduler.stage([step], () => ({
-        messages: draftMessages(system, actions.input(config.prompt), history),
+        messages: draftMessages(
+          system,
+          actions.input(config.prompt, config.maxCalls - state.attempted),
+          history
+        ),
         receive: actions.receive
       }))
       if (
         scheduler.ledgerFailed ||
         scheduler.stopped ||
         step.status !== 'completed' ||
-        actions.decision
+        actions.decision ||
+        actions.blocked
       ) {
         break
       }
@@ -67,6 +72,11 @@ export function createWorkspaceJob(
       fail('ledger', '无法保存运行记录，已停止执行。')
     } else if (scheduler.stopped || step.status !== 'completed') {
       fail(step.errorCode ?? 'incomplete', step.error ?? '任务未完成。')
+    } else if (actions.blocked) {
+      fail(
+        'invalid_action',
+        '模型连续两次出现同一校验错误，已停止重复请求，未保存文件。请查看步骤详情。'
+      )
     } else if (!outcome) {
       fail('budget', '已达到本轮请求上限，未完成复核，没有保存文件。')
     } else if (outcome.action === 'stop') {

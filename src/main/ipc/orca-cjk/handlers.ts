@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { dialog } from 'electron'
 import { openDocuments, type WorkspaceDocuments } from '../../runtime/harness/workspace/documents'
+import { openTaskDocuments } from '../../runtime/harness/workspace/task-files'
+import { senderIs } from '../../window/app-window-registry'
 import type { OrcaCjkApi } from '#shared/orca-cjk'
 import { runKeyedSerializedOperation } from '#shared/concurrency/keyed-serialized-operations'
 import type { Store } from '../../persistence/loading-store/store'
@@ -12,6 +14,7 @@ import { isFullTrustUIRendererMainFrame } from '../ui'
 import { latestEval, library, saveExport } from './files'
 import { CjkSettings } from './profile'
 import { CjkRuns } from './runs'
+import { taskDirectory } from './task-directory'
 
 export function registerCjkHandlers(ipc: IpcHandleRegistrar, store: Store): void {
   const operations = new Map<string, Promise<void>>()
@@ -37,7 +40,10 @@ export function registerCjkHandlers(ipc: IpcHandleRegistrar, store: Store): void
     lane = 'profile'
   ): void {
     ipc.handle(`orcaCjk:${method}`, (event, ...args: Parameters<OrcaCjkApi[K]>) => {
-      if (!isFullTrustUIRendererMainFrame(event)) {
+      if (
+        !isFullTrustUIRendererMainFrame(event) ||
+        (method === 'readTaskDocuments' && !senderIs(event.sender, 'main'))
+      ) {
         throw new Error('仅允许本机工作台使用个人模型。')
       }
       return runKeyedSerializedOperation(operations, lane, async () => {
@@ -68,7 +74,13 @@ export function registerCjkHandlers(ipc: IpcHandleRegistrar, store: Store): void
   })
   handle('models', (keyId, refresh) => profile.models(keyId, refresh), 'models')
   handle('saveConfig', (config) => profile.saveConfig(config))
-  let selection: { id: string; documents: WorkspaceDocuments } | undefined
+  type Task = { workspaceId: string; folder: string }
+  let selection: { id: string; documents: WorkspaceDocuments; task?: Task } | undefined
+  function select(documents: WorkspaceDocuments, task?: Task) {
+    const id = randomUUID()
+    selection = { id, documents, task }
+    return { id, names: documents.names }
+  }
   handle('chooseDocuments', async () => {
     runs.ensureIdle()
     const { canceled, filePaths } = await dialog.showOpenDialog({
@@ -78,25 +90,36 @@ export function registerCjkHandlers(ipc: IpcHandleRegistrar, store: Store): void
     if (canceled || !filePaths.length) {
       return null
     }
-    const documents = await openDocuments(filePaths)
-    const id = randomUUID()
-    selection = { id, documents }
-    return { id, names: documents.names }
+    return select(await openDocuments(filePaths))
+  })
+  handle('readTaskDocuments', async (workspaceId) => {
+    runs.ensureIdle()
+    const folder = await taskDirectory(store, workspaceId)
+    const documents = await openTaskDocuments(folder)
+    return select(documents, { workspaceId, folder })
   })
   handle('clearDocuments', (id) => {
     if (selection?.id === id) {
       selection = undefined
     }
   })
-  handle('start', (input) => {
+  handle('start', async (input) => {
     if (input.documentsId === undefined) {
       return runs.start(input)
     }
     if (!selection || input.documentsId !== selection.id) {
       throw new Error('请重新选择本次任务的文档。')
     }
-    const { documents } = selection
+    const { documents, task } = selection
     selection = undefined
+    if (
+      task &&
+      (task.workspaceId !== input.workspaceId ||
+        input.parentId !== undefined ||
+        (await taskDirectory(store, task.workspaceId)) !== task.folder)
+    ) {
+      throw new Error('工作区或对话已变更，请重新读取 TASK.md。')
+    }
     return runs.start(input, undefined, documents)
   })
   handle('current', () => runs.current())

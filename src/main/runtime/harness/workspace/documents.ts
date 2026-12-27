@@ -184,7 +184,10 @@ async function saveDocuments(root: Entry, files: ReadonlyMap<string, string>, si
   }
 }
 
-export async function openDocuments(paths: string[]): Promise<WorkspaceDocuments> {
+export async function openDocuments(
+  paths: string[],
+  linkedNames?: (firstDocument: string) => string[]
+): Promise<WorkspaceDocuments> {
   if (!Array.isArray(paths) || paths.length < 1 || paths.length > 12) {
     throw new DocumentError('请选择 1 至 12 个文档。')
   }
@@ -200,18 +203,36 @@ export async function openDocuments(paths: string[]): Promise<WorkspaceDocuments
   try {
     root = await directory(folder)
     let remaining = DOCUMENT_BYTES
-    for (const path of selected) {
+    async function read(path: string) {
       const buffer = await readDocument(path, root, remaining)
       remaining -= buffer.length
       const name = basename(path)
       const content = new TextDecoder('utf-8', { fatal: true }).decode(buffer)
       validateText(name, content)
       snapshot.set(name, content)
+      return content
+    }
+    const first = await read(selected[0])
+    // Resolve links from the exact bytes retained for the model, without reopening the task.
+    const linked = linkedNames?.(first) ?? []
+    if (selected.length + linked.length > 12) {
+      throw new DocumentError('含 TASK.md 在内最多可选 12 个文档。')
+    }
+    for (const name of linked) {
+      validateName(name)
+      selected.push(join(folder, name))
+    }
+    requireUnique(selected.map((path) => basename(path)))
+    for (const path of selected.slice(1)) {
+      await read(path)
     }
     await verifyEntry(root)
   } catch (error) {
     if (error instanceof DocumentError) {
       throw error
+    }
+    if (linkedNames && error instanceof Error && 'code' in error && error.code === 'ENOENT') {
+      throw new DocumentError('请确认工作区根目录中有 TASK.md 和它链接的全部文件。')
     }
     throw new DocumentError('无法读取文档，请检查文件权限和 UTF-8 编码。')
   }

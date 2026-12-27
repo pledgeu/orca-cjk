@@ -175,6 +175,7 @@ export type OrcaCjkApi = {
   models(keyId?: string, refresh?: boolean): Promise<ModelInfo[]>
   saveConfig(config: CjkConfig): Promise<void>
   chooseDocuments(): Promise<{ id: string; names: string[] } | null>
+  readTaskDocuments(workspaceId: string): Promise<{ id: string; names: string[] }>
   clearDocuments(id: string): Promise<void>
   start(request: CjkRequest): Promise<CjkRun>
   current(): Promise<CjkRun | null>

@@ -125,6 +125,7 @@ export abstract class RateLimitServiceFullCyclePreparation extends RateLimitServ
       zcodeSkipped,
       mistralVibeSkipped:
         isBlocked('mistral-vibe') ||
+        (this.providerUsageGate.manualKeychainUsage && !options?.explicit) ||
         (!force && this.shouldSkipAutomatedFetch('mistral-vibe', this.state.mistralVibe))
     }
     const codexFetchGated = codexDisabled || codexHome.skip

@@ -1,5 +1,7 @@
 import { useState } from 'react'
-import { ArrowUp, Folder, Paperclip, Square, SquarePen, Terminal } from 'lucide-react'
+import { ArrowUp, FileText, Folder, Paperclip, Square, SquarePen, Terminal } from 'lucide-react'
+import { getExecutionHostIdFromWorktreeHostIdentity } from '#shared/worktree/host-qualified-identity'
+import { LOCAL_EXECUTION_HOST_ID } from '#shared/execution-host/execution-host'
 import type { OrcaCjkApi } from '#shared/orca-cjk'
 import cjkIcon from '../../../../../resources/cjk.png'
 import { Button } from '@/components/ui/button'
@@ -58,6 +60,8 @@ function Attachments({ chat }: { chat: Chat }): React.JSX.Element | null {
 function Composer({ chat }: { chat: Chat }): React.JSX.Element {
   const t = useTranslate()
   const { running, locked, draft, selection, key, config } = chat
+  const local =
+    getExecutionHostIdFromWorktreeHostIdentity(chat.workspaceId) === LOCAL_EXECUTION_HOST_ID
   const action = running
     ? t('orcaCjk.stop', 'Stop')
     : selection.documents
@@ -95,43 +99,67 @@ function Composer({ chat }: { chat: Chat }): React.JSX.Element {
             }}
           />
         </div>
-        <div className="flex min-w-0 items-center gap-1.5">
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
           <Button
             size="toolbar"
             variant="ghost"
             disabled={locked}
             onClick={() => void selection.choose()}
           >
-            {selection.choosing ? <LoadingSpinner /> : <Paperclip />}
+            {selection.choosing && !selection.readingTask ? <LoadingSpinner /> : <Paperclip />}
             {t('orcaCjk.documents', 'Workspace documents')}
           </Button>
-          <div className="ml-auto min-w-0">
+          {local && (
+            <Button
+              size="toolbar"
+              variant="ghost"
+              disabled={locked}
+              onClick={() => void chat.readTask()}
+            >
+              {selection.readingTask ? <LoadingSpinner /> : <FileText />}
+              {t('orcaCjk.taskFiles', 'Read TASK.md')}
+            </Button>
+          )}
+          <div className="ml-auto flex min-w-0 max-w-full items-center gap-1.5">
             <ChatModels chat={chat} />
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  size="icon-round"
+                  aria-label={action}
+                  disabled={!running && (locked || !draft.trim() || !chat.profile)}
+                  onClick={() => void (running ? chat.stop() : chat.send())}
+                >
+                  {running ? (
+                    <Square className="size-3.5 fill-current" />
+                  ) : chat.busy ? (
+                    <LoadingSpinner />
+                  ) : (
+                    <ArrowUp className="size-5" />
+                  )}
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side="top" sideOffset={4}>
+                {action}
+              </TooltipContent>
+            </Tooltip>
           </div>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                size="icon-round"
-                aria-label={action}
-                disabled={!running && (locked || !draft.trim() || !chat.profile)}
-                onClick={() => void (running ? chat.stop() : chat.send())}
-              >
-                {running ? (
-                  <Square className="size-3.5 fill-current" />
-                ) : chat.busy ? (
-                  <LoadingSpinner />
-                ) : (
-                  <ArrowUp className="size-5" />
-                )}
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent side="top" sideOffset={4}>
-              {action}
-            </TooltipContent>
-          </Tooltip>
         </div>
       </div>
       <div className="space-y-1 px-2 text-xs text-muted-foreground wrap-anywhere">
+        {local && !selection.documents && !running && (
+          <p>
+            {t(
+              'orcaCjk.taskFilesHint',
+              'In TASK.md at the workspace root, link files in the same folder with Markdown, e.g. [Rules](rules.md).'
+            )}
+          </p>
+        )}
+        {selection.documents?.task && chat.turns.length > 0 && (
+          <p>
+            {t('orcaCjk.taskFilesSend', 'Sending starts a new chat without previous messages.')}
+          </p>
+        )}
         {chat.error && (
           <div className="flex flex-wrap items-center gap-2">
             <p role="alert" className="text-destructive">

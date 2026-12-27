@@ -56,25 +56,27 @@ export function validateText(name: string, content: string): void {
   rejectCredentials(text, /\.csv$/i.test(name))
 }
 
-function validateCsv(text: string): void {
+export function* csvRows(text: string): Generator<string[]> {
   const field = /(?:"(?:[^"]|"")*"|[^",\r\n]*)(,|\r\n?|\n|$)/y
   field.lastIndex = text.startsWith('\uFEFF') ? 1 : 0
   let width: number | undefined
-  let columns = 0
+  let row: string[] = []
   do {
     const match = field.exec(text)
     if (!match) {
       throw new DocumentError('CSV 引号或分隔符不正确。')
     }
-    columns++
+    const fieldText = match[0].slice(0, match[0].length - match[1].length)
+    row.push(fieldText.startsWith('"') ? fieldText.slice(1, -1).replaceAll('""', '"') : fieldText)
     if (match[1] !== ',') {
-      width ??= columns
-      if (columns !== width) {
+      width ??= row.length
+      if (row.length !== width) {
         throw new DocumentError('CSV 各行的列数必须一致。')
       }
-      columns = 0
+      yield row
+      row = []
     }
-  } while (columns || field.lastIndex < text.length)
+  } while (row.length || field.lastIndex < text.length)
 }
 
 export function validateOutput(name: string, content: string): void {
@@ -94,6 +96,8 @@ export function validateOutput(name: string, content: string): void {
     }
   }
   if (/\.csv$/i.test(name)) {
-    validateCsv(content)
+    for (const _row of csvRows(content)) {
+      // Consume every record so malformed quoting or inconsistent widths fail before saving.
+    }
   }
 }

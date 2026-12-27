@@ -47,6 +47,9 @@ export function hasZcodeConfiguredCredential(result: ZcodePlanResolvedConfig): b
 
 /** Tracks per-provider usage policies, abort signals, and configured-only probe skips. */
 export class ProviderUsageGate {
+  // cjk must wait for a user request before probing another app's macOS login.
+  readonly manualKeychainUsage =
+    process.defaultApp === true && process.env.ORCA_CJK_DEV === '1' && process.platform === 'darwin'
   private museUsageEnabledResolver: MuseUsageEnabledResolver | null = null
   private providerUsagePolicyResolver: ProviderUsagePolicyResolver | null = null
   private readonly abortControllers = new Map<GatedUsageProvider, AbortController>()
@@ -82,6 +85,16 @@ export class ProviderUsageGate {
     hasPairedViewer: boolean,
     nativeChatPreview?: ProviderUsagePolicyContext['nativeChatPreview']
   ): ProviderUsagePolicy {
+    if (
+      this.manualKeychainUsage &&
+      (provider === 'cursor' ||
+        provider === 'claude' ||
+        provider === 'codex' ||
+        provider === 'copilot' ||
+        provider === 'antigravity')
+    ) {
+      return 'disabled'
+    }
     if (provider === 'muse' && this.hasDisabledMuseOverride()) {
       return 'disabled'
     }
@@ -91,13 +104,20 @@ export class ProviderUsageGate {
     )
   }
 
+  canRefreshAntigravityManually(hasPairedViewer: boolean): boolean {
+    return (
+      this.manualKeychainUsage &&
+      this.providerUsagePolicyResolver?.('antigravity', { hasPairedViewer }) !== 'disabled'
+    )
+  }
+
   isEnabled(provider: GatedUsageProvider, hasPairedViewer: boolean): boolean {
     return this.getPolicy(provider, hasPairedViewer) !== 'disabled'
   }
 
   isActiveForPolling(provider: ActiveRateLimitProvider, hasPairedViewer: boolean): boolean {
     const policy = this.getPolicy(provider, hasPairedViewer)
-    if (policy === 'disabled') {
+    if (policy === 'disabled' || (this.manualKeychainUsage && provider === 'mistral-vibe')) {
       return false
     }
     if (
@@ -254,6 +274,19 @@ export class ProviderUsageGate {
             stateChanged = true
           }
         }
+        continue
+      }
+      // Vibe's refresh button shares the full cycle and stays enabled for a settled, unprobed slot.
+      if (
+        this.manualKeychainUsage &&
+        provider === 'mistral-vibe' &&
+        (!state[slot] || state[slot] === disabledSnapshot)
+      ) {
+        nextState[slot] = this.takeSuspendedReading(provider) ?? {
+          ...disabledSnapshot,
+          updatedAt: Date.now()
+        }
+        stateChanged = true
         continue
       }
       if (provider === 'antigravity' && previousPolicy === 'disabled') {

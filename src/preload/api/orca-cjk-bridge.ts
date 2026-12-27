@@ -10,6 +10,7 @@ export const orcaCjkApi: OrcaCjkApi = {
   models: (keyId, refresh) => ipcRenderer.invoke('orcaCjk:models', keyId, refresh),
   saveConfig: (config) => ipcRenderer.invoke('orcaCjk:saveConfig', config),
   chooseDocuments: () => ipcRenderer.invoke('orcaCjk:chooseDocuments'),
+  readTaskDocuments: (workspaceId) => ipcRenderer.invoke('orcaCjk:readTaskDocuments', workspaceId),
   clearDocuments: (id) => ipcRenderer.invoke('orcaCjk:clearDocuments', id),
   start: (request) => ipcRenderer.invoke('orcaCjk:start', request),
   current: () => ipcRenderer.invoke('orcaCjk:current'),

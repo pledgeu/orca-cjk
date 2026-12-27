@@ -101,7 +101,8 @@ export abstract class RateLimitServiceAccountRefresh extends RateLimitServiceIna
     provider: 'claude' | 'codex',
     options: { notWithinMs?: number } = {}
   ): boolean {
-    if (provider === 'claude' && !this.isClaudeOAuthUsageEnabled()) {
+    const claudeOAuthOff = provider === 'claude' && !this.isClaudeOAuthUsageEnabled()
+    if (this.providerUsageGate.manualKeychainUsage || claudeOAuthOff) {
       return false
     }
     const limits = this.usageReading(provider)
@@ -147,10 +148,12 @@ export abstract class RateLimitServiceAccountRefresh extends RateLimitServiceIna
     this.refreshAndRead(this.fetchOpenCodeGoOnly({ force: true }))
   refreshZcode = (): Promise<RateLimitState> =>
     this.refreshAndRead(this.fetchZcodeOnly({ force: true }))
-  refreshAntigravity = (options?: { allowDisabled?: boolean }): Promise<RateLimitState> =>
-    this.refreshAndRead(
-      this.fetchAntigravityOnly({ force: true, allowDisabled: options?.allowDisabled ?? true })
-    )
+  refreshAntigravity = (options?: { allowDisabled?: boolean }): Promise<RateLimitState> => {
+    const allowDisabled =
+      (options?.allowDisabled ?? true) ||
+      this.providerUsageGate.canRefreshAntigravityManually(this.usageViewers > 0)
+    return this.refreshAndRead(this.fetchAntigravityOnly({ force: true, allowDisabled }))
+  }
 
   refreshCursor = (options?: { desktopPrompt: boolean }): Promise<RateLimitState> =>
     this.cursorSignInRefresh.refresh(options)

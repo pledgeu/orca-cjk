@@ -45,6 +45,7 @@ export function registerLazyRareIpcHandlers(store: Store): void {
       'orcaCjk:models',
       'orcaCjk:saveConfig',
       'orcaCjk:chooseDocuments',
+      'orcaCjk:readTaskDocuments',
       'orcaCjk:clearDocuments',
       'orcaCjk:start',
       'orcaCjk:current',

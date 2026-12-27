@@ -6,8 +6,8 @@ import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
 import { useTranslate } from '@/i18n/use-translate'
 import { actionError } from './CjkControls'
 
-type Selection = Awaited<ReturnType<OrcaCjkApi['chooseDocuments']>>
-export const MIN_DOCUMENT_CALLS = 3
+type Selection = Awaited<ReturnType<OrcaCjkApi['readTaskDocuments']>> & { task: boolean }
+export const MIN_DOCUMENT_CALLS = 2
 
 export function useCjkDocuments(
   api: OrcaCjkApi,
@@ -15,8 +15,8 @@ export function useCjkDocuments(
   setError: (message: string) => void
 ) {
   const t = useTranslate()
-  const [documents, setDocuments] = useState<Selection>(null)
-  const [choosing, setChoosing] = useState(false)
+  const [documents, setDocuments] = useState<Selection | null>(null)
+  const [pending, setPending] = useState<'task' | 'manual' | null>(null)
   const session = useRef<AbortSignal | null>(null)
   const reportError = useEffectEvent((reason: unknown) => setError(actionError(t, reason)))
 
@@ -29,7 +29,7 @@ export function useCjkDocuments(
     return () => {
       controller.abort()
       setDocuments(null)
-      setChoosing(false)
+      setPending(null)
     }
   }, [enabled])
 
@@ -42,19 +42,22 @@ export function useCjkDocuments(
     }
   }, [api, documents])
 
-  async function choose(): Promise<void> {
+  async function choose(workspaceId?: string): Promise<boolean> {
     const signal = session.current
-    if (!signal || signal.aborted || choosing) {
-      return
+    if (!signal || signal.aborted || pending) {
+      return false
     }
     setError('')
-    setChoosing(true)
+    const task = workspaceId !== undefined
+    setPending(task ? 'task' : 'manual')
     try {
-      const next = await api.chooseDocuments()
+      const next = task ? await api.readTaskDocuments(workspaceId) : await api.chooseDocuments()
       if (next && signal.aborted) {
         await api.clearDocuments(next.id)
       } else if (next) {
-        setDocuments(next)
+        setDocuments({ ...next, task })
+        setPending(null)
+        return true
       }
     } catch (reason) {
       if (!signal.aborted) {
@@ -62,8 +65,9 @@ export function useCjkDocuments(
       }
     }
     if (!signal.aborted) {
-      setChoosing(false)
+      setPending(null)
     }
+    return false
   }
 
   function clear() {
@@ -71,7 +75,13 @@ export function useCjkDocuments(
     setDocuments(null)
   }
 
-  return { documents: enabled ? documents : null, choosing, choose, clear }
+  return {
+    documents: enabled ? documents : null,
+    choosing: pending !== null,
+    readingTask: pending === 'task',
+    choose,
+    clear
+  }
 }
 
 export function Documents({
@@ -133,7 +143,7 @@ export function Documents({
           <p className="text-muted-foreground">
             {t(
               'orcaCjk.documentLimit',
-              'In Advanced, allow at least 3 requests to read, draft and verify. We recommend 6 or more. Streaming is off for this run.'
+              'In Advanced, allow at least 2 requests to draft and verify files. We recommend 6 or more. Streaming is off for this run.'
             )}
           </p>
         </div>
