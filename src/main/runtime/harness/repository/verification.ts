@@ -1,5 +1,6 @@
 import { rm } from 'node:fs/promises'
 import { isPlainRecord } from '#shared/validation/plain-record'
+import { acceptUnittest } from './acceptance'
 import { changes, prepareRepository, snapshot } from './snapshot'
 import { executeTool } from './tools'
 
@@ -124,10 +125,14 @@ export async function verifyProject(project: Project, command: string, signal: A
     if (changes(clean.files, (await snapshot(clean.root, signal)).files).length) {
       return { data, warning: '检查改写了交付文件。请在 shell 中修改，再用 verify 做只读验证。' }
     }
+    const acceptance = await acceptUnittest(project, clean.files, signal)
+    if (acceptance?.warning) {
+      return { data, ...acceptance }
+    }
     if (changes(clean.files, (await snapshot(project.root, signal)).files).length) {
       return { data, warning: '项目在测试期间发生变化，请重新验证。' }
     }
-    return { data, verified: clean.files }
+    return { data, verified: clean.files, acceptance: acceptance?.acceptance }
   } finally {
     await rm(clean.root, { recursive: true, force: true, maxRetries: 2 })
   }

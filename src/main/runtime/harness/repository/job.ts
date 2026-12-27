@@ -8,6 +8,7 @@ import { budgetHint, repositoryInstructions, taskContext } from './prompt'
 import { prepareRepository, saveRepository } from './snapshot'
 import { ToolStream } from './stream'
 import { safeOutput } from './tools'
+import { compactContext } from './context'
 import { toolDefinitions } from './definitions'
 
 export function createRepositoryJob(
@@ -45,7 +46,7 @@ export function createRepositoryJob(
       new Map(config.skills.map((skill) => [skill.id, skill])),
       repositoryInstructions
     )
-    const messages = draftMessages(system, config.prompt + taskContext(project.files))
+    let messages = draftMessages(system, config.prompt + taskContext(project.files))
     let step = drafts[0]
     async function deliver(answer: string | undefined, reason: string) {
       const verified = await actions.ready()
@@ -63,7 +64,13 @@ export function createRepositoryJob(
     }
     let premature = 0
     let malformed = 0
+    let truncated = false
     while (!scheduler.stopped && !scheduler.ledgerFailed) {
+      const compacted = compactContext(messages, actions.checkpoint(), truncated)
+      if (compacted.removed) {
+        messages = compacted.messages
+        actions.resetReferences()
+      }
       const summarizing = actions.verified
       const response = new ToolStream()
       let answer: string | undefined
@@ -109,6 +116,9 @@ export function createRepositoryJob(
               .map((call) => safeOutput(call.function.name, project.root))
               .join(' · ')
               .slice(0, 200),
+            log: compacted.removed
+              ? `已整理早期记录，减少 ${compacted.removed} 个字符。${actions.checkpoint()}`
+              : undefined,
             commands: []
           }
           step.tool = tool
@@ -145,7 +155,17 @@ export function createRepositoryJob(
         ) {
           return deliver(undefined, '验证后的总结请求未完成')
         }
-        return fail(step.errorCode ?? 'incomplete', step.error ?? '本次代码任务未完成。')
+        if (step.errorCode !== 'length' || truncated || state.attempted >= config.maxCalls) {
+          return fail(step.errorCode ?? 'incomplete', step.error ?? '本次代码任务未完成。')
+        }
+        messages.push({
+          role: 'user',
+          content:
+            '上次输出被截断，整批未执行。请把工作拆小，优先用 edit_file，只处理一个子目标后再继续。'
+        })
+        truncated = true
+      } else {
+        truncated = false
       }
       if (answer) {
         return deliver(answer, '检查通过，副本已保存并读回核对')

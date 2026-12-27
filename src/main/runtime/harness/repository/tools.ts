@@ -19,7 +19,11 @@ else:
         if p.stat().st_size>4194304: sys.exit('File too large for edit_file')
         s=p.read_bytes().decode()
         a=args['find']
-        if not a or s.find(a)<0 or s.find(a)!=s.rfind(a): sys.exit('Expected a single exact match. Reread the file.')
+        start=s.find(a)
+        if start<0 or start!=s.rfind(a):
+            key=next((line.strip() for line in a.splitlines() if line.strip()),'')[:100]
+            near=[str(i) for i,line in enumerate(s.splitlines(),1) if key and key in line][:6]
+            sys.exit('Expected a single exact match. Found %s. Candidate line numbers: %s. Reread the current file.'%('none' if start<0 else 'multiple',', '.join(near) or 'none'))
         s=s.replace(a,args['replace'],1)
     else:
         s=args['content']

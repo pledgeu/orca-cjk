@@ -70,6 +70,22 @@ async function regularFile(path: string) {
   }
 }
 
+function fingerprint(buffer: Buffer, mode: number) {
+  return createHash('sha256').update(String(mode)).update(buffer).digest('hex')
+}
+
+export async function readSnapshotFile(root: string, files: Manifest, path: string) {
+  const expected = files.get(path)
+  if (!expected) {
+    throw new Error('文件不在项目快照中。')
+  }
+  const file = await regularFile(join(root, path))
+  if (fingerprint(file.buffer, file.mode) !== expected) {
+    throw new Error('项目文件已变更。')
+  }
+  return file
+}
+
 function exclude(name: string) {
   const key = name.normalize('NFKC').toLowerCase()
   return (
@@ -142,7 +158,7 @@ export async function snapshot(root: string, signal: AbortSignal, dest?: string,
         return
       }
       const key = relative(root, path)
-      files.set(key, createHash('sha256').update(String(mode)).update(buffer).digest('hex'))
+      files.set(key, fingerprint(buffer, mode))
       if (dest) {
         const target = join(dest, key)
         await mkdir(dirname(target), { recursive: true, mode: 0o700 })

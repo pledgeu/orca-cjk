@@ -42,6 +42,15 @@ export const toolDefinitions = [
     replace: 'New text.'
   }),
   definition(
+    'update_plan',
+    'Record or revise a short task-specific plan. Use alongside other tools, including when changing strategy. This never verifies code.',
+    {
+      completed: 'Subtasks already done, or an empty string.',
+      current: 'One concrete next action.',
+      next: 'Remaining checks or goals, or an empty string.'
+    }
+  ),
+  definition(
     'verify',
     'Run real tests in a fresh copy after the last edit. Use python3 -m unittest, pytest or a .py/.sh check script. Keep test counts visible. Chain checks with && on one line. Installed .deps is already present. On success reply with a short summary and stop editing.',
     { command: 'Test command with a meaningful exit status.' }
@@ -57,6 +66,9 @@ export function validToolArguments(name: string, value: unknown): boolean {
     const entry = value[key]
     if (typeof entry !== 'string' || !entry.isWellFormed() || entry.includes('\0')) {
       return false
+    }
+    if (name === 'update_plan') {
+      return entry.length <= 500 && (key !== 'current' || entry.trim().length > 0)
     }
     if (key === 'path' || key === 'command') {
       return entry.trim().length > 0

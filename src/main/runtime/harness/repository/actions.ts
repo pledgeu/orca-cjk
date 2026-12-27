@@ -5,6 +5,7 @@ import type { prepareRepository } from './snapshot'
 import { changes, snapshot } from './snapshot'
 import type { ToolCall } from './stream'
 import { executeTool, safeOutput } from './tools'
+import { createProgress } from './progress'
 import { readReceipt, verifyProject } from './verification'
 
 export type RepositoryProject = Awaited<ReturnType<typeof prepareRepository>>
@@ -39,14 +40,16 @@ function parseArgs(raw: string) {
 export function createRepositoryActions(project: RepositoryProject, signal: AbortSignal) {
   const { root } = project
   let verified: RepositoryProject['files'] | undefined
-  let previous = ''
-  let failures = 0
+  const progress = createProgress(root)
   const history = new Map<string, number>()
   let operations = 0
 
   async function execute(call: ToolCall, tool: CjkWorkspaceTool) {
     const { name, arguments: raw } = call.function
     const args = parseArgs(raw)
+    if (name === 'update_plan') {
+      return progress.setPlan(call.id, args, tool)
+    }
     const command = typeof args.command === 'string' ? args.command : ''
     const input = command || (typeof args.path === 'string' ? args.path : '')
     const check = name === 'verify'
@@ -58,6 +61,7 @@ export function createRepositoryActions(project: RepositoryProject, signal: Abor
     const result = check ? await verifyProject(project, command, signal) : undefined
     const data = result?.data ?? readReceipt(await executeTool(root, name, args, signal))
     const warning = result?.warning
+    const acceptance = result?.acceptance
     const ok = data.exitCode === 0 && !data.timedOut && !warning
     if (result?.verified) {
       verified = result.verified
@@ -69,26 +73,43 @@ export function createRepositoryActions(project: RepositoryProject, signal: Abor
       `exit ${data.exitCode}${data.timedOut ? ' (timeout)' : ''}${data.truncated ? ' (truncated)' : ''}`,
       data.stdout,
       data.stderr,
+      acceptance,
       warning
     ]
       .filter(Boolean)
       .join('\n')
-    tool.commands?.push({
+    const receipt = {
       id: call.id,
       name: safeOutput(name, root).slice(0, 64),
       input: safeOutput(input, root).slice(0, 2000),
       output: output.length > 3600 ? `${output.slice(0, 1400)}\n…\n${output.slice(-2100)}` : output,
       ok
+    }
+    tool.commands?.push(receipt)
+    const content = JSON.stringify({
+      ...data,
+      warning,
+      acceptance,
+      verified: check ? ok : undefined
     })
-    const content = JSON.stringify({ ...data, warning, verified: check ? ok : undefined })
     const digest = createHash('sha256')
       .update(JSON.stringify([name, args, content]))
       .digest('hex')
-    failures = ok ? 0 : previous === digest ? failures + 1 : 1
-    previous = digest
+    const strategy = progress.record(receipt, digest, !!verified)
+    if (strategy) {
+      receipt.output += `\n[调整建议] ${strategy}`
+      return JSON.stringify({
+        ...data,
+        warning,
+        acceptance,
+        verified: check ? false : undefined,
+        strategy
+      })
+    }
     if (check && ok) {
       return JSON.stringify({
         ...data,
+        acceptance,
         verified: true,
         note: '已通过验证。请直接总结改动和实际结果，系统将在文件核对一致后另存。'
       })
@@ -124,8 +145,10 @@ export function createRepositoryActions(project: RepositoryProject, signal: Abor
     get verified() {
       return verified !== undefined
     },
+    checkpoint: () => progress.describe(!!verified),
+    resetReferences: () => history.clear(),
     get blocked() {
-      return failures >= 3
+      return progress.blocked
     }
   }
 }
