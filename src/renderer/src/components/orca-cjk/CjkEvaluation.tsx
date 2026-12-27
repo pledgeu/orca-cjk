@@ -2,8 +2,11 @@ import { useEffect, useState } from 'react'
 import type { CjkEvalSummary, OrcaCjkApi } from '#shared/orca-cjk'
 import { Button } from '@/components/ui/button'
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
+import { getIntlLocale } from '@/i18n/i18n'
 import { useTranslate } from '@/i18n/use-translate'
 import { actionError } from './CjkControls'
+
+const reportPath = '~/.orca-cjk/eval/latest.json'
 
 export function Evaluation({ api }: { api: OrcaCjkApi }): React.JSX.Element {
   const t = useTranslate()
@@ -55,7 +58,7 @@ export function Evaluation({ api }: { api: OrcaCjkApi }): React.JSX.Element {
       ) : (
         <>
           <p>
-            {new Date(summary.createdAt).toLocaleString()} ·{' '}
+            {new Date(summary.createdAt).toLocaleString(getIntlLocale())} ·{' '}
             {t('orcaCjk.questions', 'Questions · {{count}}', { count: summary.questions })}
           </p>
           {summary.incomplete && (
@@ -121,7 +124,7 @@ export function Evaluation({ api }: { api: OrcaCjkApi }): React.JSX.Element {
       )}
       <p className="text-xs text-muted-foreground">
         {t('orcaCjk.reportFile', 'Full report')} ·{' '}
-        <span className="font-mono select-text wrap-anywhere">~/.orca-cjk/eval/latest.json</span>
+        <span className="font-mono select-text wrap-anywhere">{reportPath}</span>
       </p>
     </div>
   )

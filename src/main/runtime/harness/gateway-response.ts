@@ -151,17 +151,7 @@ export async function readChatResponse(
     if (!isPlainRecord(frame) || frame.error || !Array.isArray(frame.choices)) {
       throw new SyntaxError('Invalid response')
     }
-    if (!receipt.requestId) {
-      receipt.requestId = safeId(frame.id, key)
-      if (receipt.requestId) {
-        onRequestId?.(receipt.requestId)
-      }
-    }
-    receipt.returnedModel ??= safeId(frame.model, key)
-    receipt.usage = readUsage(frame.usage) ?? receipt.usage
-    if (frame.billed === true) {
-      receipt.billed = 'known'
-    }
+    updateReceipt(receipt, frame, key, onRequestId)
     if (streamed && !frame.choices.length) {
       continue
     }
@@ -210,6 +200,34 @@ export async function readChatResponse(
       nextUpdate = Date.now() + 120
     }
   }
+  return finishResponse(receipt, content, key, hasTools)
+}
+
+function updateReceipt(
+  receipt: ChatResult,
+  frame: Record<string, unknown>,
+  key: string,
+  onRequestId?: (id: string) => void
+) {
+  if (!receipt.requestId) {
+    receipt.requestId = safeId(frame.id, key)
+    if (receipt.requestId) {
+      onRequestId?.(receipt.requestId)
+    }
+  }
+  receipt.returnedModel ??= safeId(frame.model, key)
+  receipt.usage = readUsage(frame.usage) ?? receipt.usage
+  if (frame.billed === true) {
+    receipt.billed = 'known'
+  }
+}
+
+function finishResponse(
+  receipt: ChatResult,
+  content: string,
+  key: string,
+  hasTools: boolean
+): ChatResult {
   const reason = receipt.finishReason
   if (hasTools || reason === 'tool_calls' || reason === 'function_call') {
     return { ...receipt, errorCode: 'tool_call', error: '收到工具调用，本次纯文本任务已拒绝执行。' }

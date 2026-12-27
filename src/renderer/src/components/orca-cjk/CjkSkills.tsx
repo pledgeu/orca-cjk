@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
-import { useTranslate } from '@/i18n/use-translate'
+import { useIntlLocale, useTranslate, type Translate } from '@/i18n/use-translate'
 import { actionError, Confirm } from './CjkControls'
 
 export function changedSkills(config: CjkConfig, library: CjkSkill[]) {
@@ -37,70 +37,66 @@ export function updateSkill(config: CjkConfig, old: CjkSkill, next?: CjkSkill): 
   }
 }
 
-export function Skills({
-  api,
-  config,
-  library,
-  onChange,
-  onLibrary
-}: {
+type SkillDraft = { name: string; content: string; original?: CjkSkill }
+
+async function saveSkill(
+  api: OrcaCjkApi,
+  config: CjkConfig,
+  t: Translate,
+  draft?: SkillDraft,
+  file?: File
+): Promise<CjkSkill> {
+  if (file) {
+    if (file.size > 256 * 1024) {
+      throw new Error(
+        t('orcaCjk.importError', 'Use a UTF-8 Markdown file with a body of 1 to 32,000 characters.')
+      )
+    }
+    const text = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer())
+    return api.importSkill('file', text)
+  }
+  const name = draft?.name.trim()
+  if (!draft || !name || (!draft.original && !draft.content.trim())) {
+    throw new Error(
+      t('orcaCjk.missingSkill', 'Enter a skill name (up to 100 characters) and instructions.')
+    )
+  }
+  const edited = draft.original
+  if (!edited) {
+    return api.importSkill('paste', draft.content, name)
+  }
+  if (config.skills.some((s) => s.id === name && s.id !== edited.id)) {
+    throw new Error(
+      t('orcaCjk.duplicateSkill', 'This skill name is taken. Choose a different name.')
+    )
+  }
+  return api.renameSkill(edited.id, name, edited.digest)
+}
+
+type SkillsProps = {
   api: OrcaCjkApi
   config: CjkConfig
   library: CjkSkill[]
   onChange: (config: CjkConfig) => void
   onLibrary: (library: CjkSkill[]) => void
-}): React.JSX.Element {
+}
+
+export function Skills(props: SkillsProps): React.JSX.Element {
+  const { api, config, library, onChange, onLibrary } = props
   const t = useTranslate()
   const input = useRef<HTMLInputElement>(null)
   const [filter, setFilter] = useState('')
-  const [draft, setDraft] = useState<{ name: string; content: string; original?: CjkSkill }>()
+  const [draft, setDraft] = useState<SkillDraft>()
   const [deleting, setDeleting] = useState<CjkSkill>()
   const [busy, setBusy] = useState(false)
   const [reminder, setReminder] = useState(false)
   const [error, setError] = useState('')
-  const changes = changedSkills(config, library).map((change) => change.latest)
   const edited = draft?.original
-  const visible = library.filter((skill) =>
-    [skill.name, skill.description, skill.digest].some((s) =>
-      s?.toLowerCase().includes(filter.trim().toLowerCase())
-    )
-  )
-  const sources = {
-    personal: t('orcaCjk.personal', 'Personal'),
-    paste: t('orcaCjk.paste', 'Pasted'),
-    project: t('orcaCjk.project', 'Project')
-  }
   async function save(file?: File): Promise<void> {
     setBusy(true)
     setError('')
     try {
-      if (file && file.size > 256 * 1024) {
-        throw new Error(
-          t(
-            'orcaCjk.importError',
-            'Use a UTF-8 Markdown file with a body of 1 to 32,000 characters.'
-          )
-        )
-      }
-      const name = draft?.name.trim()
-      if (!file && (!name || (!edited && !draft?.content.trim()))) {
-        throw new Error(
-          t('orcaCjk.missingSkill', 'Enter a skill name (up to 100 characters) and instructions.')
-        )
-      }
-      if (edited && config.skills.some((s) => s.id === name && s.id !== edited.id)) {
-        throw new Error(
-          t('orcaCjk.duplicateSkill', 'This skill name is taken. Choose a different name.')
-        )
-      }
-      const result = file
-        ? await api.importSkill(
-            'file',
-            new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer())
-          )
-        : edited
-          ? await api.renameSkill(edited.id, name!, edited.digest)
-          : await api.importSkill('paste', draft!.content, name)
+      const result = await saveSkill(api, config, t, draft, file)
       if (edited && config.skills.some((s) => s.id === edited.id && s.source === edited.source)) {
         onChange(updateSkill(config, edited, result))
         setReminder(true)
@@ -110,9 +106,8 @@ export function Skills({
       setFilter('')
     } catch (reason) {
       setError(actionError(t, reason))
-    } finally {
-      setBusy(false)
     }
+    setBusy(false)
   }
   return (
     <div className="space-y-4">
@@ -149,9 +144,8 @@ export function Skills({
               onLibrary(await api.listSkills())
             } catch (reason) {
               setError(actionError(t, reason))
-            } finally {
-              setBusy(false)
             }
+            setBusy(false)
           }}
         >
           {t('orcaCjk.refresh', 'Refresh')}
@@ -248,6 +242,68 @@ export function Skills({
           {error}
         </p>
       )}
+      <SkillList
+        config={config}
+        library={library}
+        filter={filter}
+        disabled={busy || !!draft}
+        onChange={onChange}
+        onEdit={setDraft}
+        onDelete={setDeleting}
+      />
+      {deleting && (
+        <Confirm
+          destructive
+          title={deleting.name}
+          label={t('orcaCjk.deleteSkill', 'Delete skill')}
+          description={t(
+            'orcaCjk.deleteSkillConfirm',
+            'Remove the local file and detach the skill from this setup?'
+          )}
+          onClose={() => setDeleting(undefined)}
+          onConfirm={async () => {
+            await api.deleteSkill(deleting.id, deleting.digest)
+            onLibrary(library.filter((s) => s.id !== deleting.id))
+            if (config.skills.some((s) => s.id === deleting.id && s.source === deleting.source)) {
+              onChange(updateSkill(config, deleting))
+              setReminder(true)
+            }
+          }}
+        />
+      )}
+    </div>
+  )
+}
+
+function SkillList({
+  config,
+  library,
+  filter,
+  disabled,
+  onChange,
+  onEdit,
+  onDelete
+}: Pick<SkillsProps, 'config' | 'library' | 'onChange'> & {
+  filter: string
+  disabled: boolean
+  onEdit: (draft: SkillDraft) => void
+  onDelete: (skill: CjkSkill) => void
+}): React.JSX.Element {
+  const t = useTranslate()
+  const locale = useIntlLocale()
+  const changes = changedSkills(config, library).map((change) => change.latest)
+  const visible = library.filter((skill) =>
+    [skill.name, skill.description, skill.digest].some((s) =>
+      s?.toLowerCase().includes(filter.trim().toLowerCase())
+    )
+  )
+  const sources = {
+    personal: t('orcaCjk.personal', 'Personal'),
+    paste: t('orcaCjk.paste', 'Pasted'),
+    project: t('orcaCjk.project', 'Project')
+  }
+  return (
+    <>
       {!visible.length && (
         <p className="py-6 text-center text-sm text-muted-foreground">
           {filter
@@ -293,7 +349,7 @@ export function Skills({
                 )}
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="mr-auto text-xs text-muted-foreground">
-                    {skill.updatedAt && new Date(skill.updatedAt).toLocaleString()}
+                    {skill.updatedAt && new Date(skill.updatedAt).toLocaleString(locale)}
                   </span>
                   {changes.includes(skill) && (
                     <Button
@@ -309,9 +365,9 @@ export function Skills({
                       <Button
                         size="xs"
                         variant="ghost"
-                        disabled={busy || !!draft}
+                        disabled={disabled}
                         onClick={() =>
-                          setDraft({ name: skill.name, content: skill.content, original: skill })
+                          onEdit({ name: skill.name, content: skill.content, original: skill })
                         }
                       >
                         {t('orcaCjk.rename', 'Rename')}
@@ -319,8 +375,8 @@ export function Skills({
                       <Button
                         size="xs"
                         variant="ghost-destructive"
-                        disabled={busy || !!draft}
-                        onClick={() => setDeleting(skill)}
+                        disabled={disabled}
+                        onClick={() => onDelete(skill)}
                       >
                         {t('orcaCjk.deleteSkill', 'Delete skill')}
                       </Button>
@@ -332,26 +388,6 @@ export function Skills({
           )
         })}
       </div>
-      {deleting && (
-        <Confirm
-          destructive
-          title={deleting.name}
-          label={t('orcaCjk.deleteSkill', 'Delete skill')}
-          description={t(
-            'orcaCjk.deleteSkillConfirm',
-            'Remove the local file and detach the skill from this setup?'
-          )}
-          onClose={() => setDeleting(undefined)}
-          onConfirm={async () => {
-            await api.deleteSkill(deleting.id, deleting.digest)
-            onLibrary(library.filter((s) => s.id !== deleting.id))
-            if (config.skills.some((s) => s.id === deleting.id && s.source === deleting.source)) {
-              onChange(updateSkill(config, deleting))
-              setReminder(true)
-            }
-          }}
-        />
-      )}
-    </div>
+    </>
   )
 }

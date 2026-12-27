@@ -53,8 +53,8 @@ export function Estimate({
             'Forecasts assume 1,200 output tokens per draft or final answer and 500 per reviewed draft. Actual usage can vary. No token limits apply here.'
           )}
         </p>
-        {plan.steps.map((step, i) => (
-          <div key={i} className="flex flex-wrap items-center gap-2 border-t py-1.5">
+        {plan.steps.map((step) => (
+          <div key={step.id} className="flex flex-wrap items-center gap-2 border-t py-1.5">
             <span>{stages[step.stage]}</span>
             <span className="mr-auto wrap-anywhere font-mono">
               {profile.keys.find((k) => k.id === step.keyId)?.name} · {step.model}
@@ -120,9 +120,8 @@ export function Prices({
       setDraft(undefined)
     } catch (reason) {
       setError(actionError(t, reason))
-    } finally {
-      setBusy(false)
     }
+    setBusy(false)
   }
   function rate(
     label: string,
@@ -233,52 +232,13 @@ export function Prices({
           </div>
         </form>
       )}
-      <div className="divide-y">
-        {prices.map((price) => {
-          const k = profile.keys.find((item) => item.id === price.keyId)
-          return (
-            <div
-              key={JSON.stringify([price.keyId, price.model])}
-              className="flex flex-wrap items-center gap-2 py-3"
-            >
-              <div className="mr-auto space-y-1 text-xs">
-                <p className="wrap-anywhere text-sm">
-                  {k?.name ?? t('orcaCjk.removedKey', 'Disconnected')} ·{' '}
-                  <span className="font-mono">{price.model}</span>
-                </p>
-                <p className="text-muted-foreground">
-                  {price.currency} ·{' '}
-                  {t(
-                    'orcaCjk.rateSummary',
-                    'Input {{input}} · Output {{output}} · Cached {{cached}}',
-                    {
-                      input: price.inputPerMillion,
-                      output: price.outputPerMillion,
-                      cached: price.cachedInputPerMillion ?? price.inputPerMillion
-                    }
-                  )}
-                </p>
-              </div>
-              <Button
-                size="xs"
-                variant="ghost"
-                disabled={!!draft || !k}
-                onClick={() => setDraft(price)}
-              >
-                {t('orcaCjk.edit', 'Edit')}
-              </Button>
-              <Button
-                size="xs"
-                variant="ghost-destructive"
-                disabled={!!draft}
-                onClick={() => setRemove(price)}
-              >
-                {t('orcaCjk.delete', 'Delete')}
-              </Button>
-            </div>
-          )
-        })}
-      </div>
+      <RateList
+        prices={prices}
+        profile={profile}
+        disabled={!!draft}
+        onEdit={setDraft}
+        onRemove={setRemove}
+      />
       {remove && (
         <Confirm
           destructive
@@ -292,6 +252,70 @@ export function Prices({
           }}
         />
       )}
+    </div>
+  )
+}
+
+function RateList({
+  prices,
+  profile,
+  disabled,
+  onEdit,
+  onRemove
+}: {
+  prices: PriceEntry[]
+  profile: CjkProfile
+  disabled: boolean
+  onEdit: (price: PriceEntry) => void
+  onRemove: (price: PriceEntry) => void
+}): React.JSX.Element {
+  const t = useTranslate()
+  return (
+    <div className="divide-y">
+      {prices.map((price) => {
+        const k = profile.keys.find((item) => item.id === price.keyId)
+        return (
+          <div
+            key={JSON.stringify([price.keyId, price.model])}
+            className="flex flex-wrap items-center gap-2 py-3"
+          >
+            <div className="mr-auto space-y-1 text-xs">
+              <p className="wrap-anywhere text-sm">
+                {k?.name ?? t('orcaCjk.removedKey', 'Disconnected')} ·{' '}
+                <span className="font-mono">{price.model}</span>
+              </p>
+              <p className="text-muted-foreground">
+                {price.currency} ·{' '}
+                {t(
+                  'orcaCjk.rateSummary',
+                  'Input {{input}} · Output {{output}} · Cached {{cached}}',
+                  {
+                    input: price.inputPerMillion,
+                    output: price.outputPerMillion,
+                    cached: price.cachedInputPerMillion ?? price.inputPerMillion
+                  }
+                )}
+              </p>
+            </div>
+            <Button
+              size="xs"
+              variant="ghost"
+              disabled={disabled || !k}
+              onClick={() => onEdit(price)}
+            >
+              {t('orcaCjk.edit', 'Edit')}
+            </Button>
+            <Button
+              size="xs"
+              variant="ghost-destructive"
+              disabled={disabled}
+              onClick={() => onRemove(price)}
+            >
+              {t('orcaCjk.delete', 'Delete')}
+            </Button>
+          </div>
+        )
+      })}
     </div>
   )
 }

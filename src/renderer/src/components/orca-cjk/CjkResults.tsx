@@ -5,7 +5,7 @@ import { cjkCost } from '#shared/orca-cjk-cost'
 import { useClipboardTextCopyFeedback } from '@/hooks/clipboard/use-clipboard-text-copy-feedback'
 import { Button } from '@/components/ui/button'
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
-import { useTranslate, type Translate } from '@/i18n/use-translate'
+import { useIntlLocale, useTranslate, type Translate } from '@/i18n/use-translate'
 import { RunUsage } from './CjkRunUsage'
 import { Choice, Confirm } from './CjkControls'
 import { costText } from './CjkPrices'
@@ -76,7 +76,7 @@ function Compare({
         {pair.map((id, index) => {
           const step = drafts.find((d) => d.id === id)
           return (
-            <div key={index} className="min-w-0 space-y-2 rounded-lg border p-3">
+            <div key={id} className="min-w-0 space-y-2 rounded-lg border p-3">
               <Choice
                 label={
                   index === 0
@@ -215,23 +215,13 @@ export function Results({
         </div>
         <div className="divide-y rounded-lg border">
           {run.steps.map((step) => {
-            const person =
-              step.stage === 'final'
-                ? config?.editor
-                : config?.members.find((m) => m.id === step.memberId)
-            const assigned = person?.skillIds
-              .map((id) => config?.skills.find((s) => s.id === id))
-              .map((skill) => [skill?.name, skill?.digest?.slice(0, 8)].filter(Boolean).join(' '))
             const pending = step.status === 'running' || step.status === 'queued'
-            const repair = step.status === 'needs_repair'
-            const retryable =
-              repair ||
-              (!step.reused &&
-                ['failed', 'unknown', 'blocked', 'cancelled'].includes(step.status) &&
-                step.errorCode !== 'content_filter' &&
-                step.finishReason !== 'content_filter')
             const error = stepError(t, step)
-            const show = !!error || repair || step.status === 'unknown' || (pending && !!step.text)
+            const show =
+              !!error ||
+              step.status === 'needs_repair' ||
+              step.status === 'unknown' ||
+              (pending && !!step.text)
             return (
               <div key={step.id} className="flex items-start gap-1 px-3 py-2">
                 <details className="group min-w-0 flex-1" open={show}>
@@ -270,73 +260,13 @@ export function Results({
                       </span>
                     )}
                   </summary>
-                  <div className="space-y-2 py-2 pl-5 select-text wrap-anywhere text-xs leading-relaxed">
-                    <p>
-                      {[person?.role, step.host, ...(assigned ?? [])].filter(Boolean).join(' · ')}
-                    </p>
-                    <p className="text-muted-foreground">
-                      {t('orcaCjk.reportedId', 'Model ID from gateway · {{id}}', {
-                        id: step.returnedModel ?? t('orcaCjk.unknown', 'Unknown')
-                      })}
-                      {step.requestId &&
-                        ` · ${t('orcaCjk.requestId', 'Request ID {{id}}', { id: step.requestId })}`}
-                      {step.finishReason &&
-                        ` · ${t('orcaCjk.finish', 'Finish · {{reason}}', { reason: step.finishReason })}`}
-                    </p>
-                    {step.price && (
-                      <p className="text-muted-foreground">
-                        {step.price.currency} ·{' '}
-                        {t(
-                          'orcaCjk.rateSummary',
-                          'Input {{input}} · Output {{output}} · Cached {{cached}}',
-                          {
-                            input: step.price.inputPerMillion,
-                            output: step.price.outputPerMillion,
-                            cached: step.price.cachedInputPerMillion ?? step.price.inputPerMillion
-                          }
-                        )}{' '}
-                        {step.price.updatedAt &&
-                          new Date(step.price.updatedAt).toLocaleDateString()}
-                      </p>
-                    )}
-                    {error && (
-                      <p className="text-destructive">
-                        {error} {step.errorCode && `(${step.errorCode})`}
-                      </p>
-                    )}
-                    {step.reviews?.map((r) => (
-                      <p key={r.memberId} className="whitespace-pre-wrap">
-                        <strong>
-                          {t('orcaCjk.reviewFor', 'Review of {{person}}', {
-                            person: name(r.memberId)
-                          })}{' '}
-                          ·{' '}
-                        </strong>
-                        {r.text}
-                      </p>
-                    ))}
-                    {step.text &&
-                      (step.reviews?.length ? (
-                        <details>
-                          <summary className="cursor-pointer">
-                            {t('orcaCjk.raw', 'Original response')}
-                          </summary>
-                          <p className="whitespace-pre-wrap">{step.text}</p>
-                        </details>
-                      ) : (
-                        <p className="whitespace-pre-wrap text-sm">{step.text}</p>
-                      ))}
-                    <div className="flex flex-wrap gap-1">
-                      {step.text && <CopyText text={step.text} />}
-                      {onRetry && run.retryable && retryable && (
-                        <Button variant="outline" size="toolbar" onClick={() => setRetry(step)}>
-                          {repair
-                            ? t('orcaCjk.repair', 'Repair review (+1 request)')
-                            : t('orcaCjk.retryStep', 'Retry this step only (+1 request)')}
-                        </Button>
-                      )}
-                    </div>
-                  </div>
+                  <StepReceipt
+                    step={step}
+                    config={config}
+                    error={error}
+                    name={name}
+                    onRetry={onRetry && run.retryable ? setRetry : undefined}
+                  />
                 </details>
                 {onStop && pending && (
                   <Button
@@ -370,6 +300,95 @@ export function Results({
           onConfirm={() => onRetry(run, retry)}
         />
       )}
+    </div>
+  )
+}
+
+function StepReceipt({
+  step,
+  config,
+  error,
+  name,
+  onRetry
+}: {
+  step: CjkStep
+  config: CjkRun['snapshot']
+  error?: string
+  name: (id: string) => string
+  onRetry?: (step: CjkStep) => void
+}): React.JSX.Element {
+  const t = useTranslate()
+  const locale = useIntlLocale()
+  const person =
+    step.stage === 'final' ? config?.editor : config?.members.find((m) => m.id === step.memberId)
+  const assigned = person?.skillIds
+    .map((id) => config?.skills.find((s) => s.id === id))
+    .map((skill) => [skill?.name, skill?.digest?.slice(0, 8)].filter(Boolean).join(' '))
+  const repair = step.status === 'needs_repair'
+  const retryable =
+    repair ||
+    (!step.reused &&
+      ['failed', 'unknown', 'blocked', 'cancelled'].includes(step.status) &&
+      step.errorCode !== 'content_filter' &&
+      step.finishReason !== 'content_filter')
+  return (
+    <div className="space-y-2 py-2 pl-5 select-text wrap-anywhere text-xs leading-relaxed">
+      <p>{[person?.role, step.host, ...(assigned ?? [])].filter(Boolean).join(' · ')}</p>
+      <p className="text-muted-foreground">
+        {t('orcaCjk.reportedId', 'Model ID from gateway · {{id}}', {
+          id: step.returnedModel ?? t('orcaCjk.unknown', 'Unknown')
+        })}
+        {step.requestId &&
+          ` · ${t('orcaCjk.requestId', 'Request ID {{id}}', { id: step.requestId })}`}
+        {step.finishReason &&
+          ` · ${t('orcaCjk.finish', 'Finish · {{reason}}', { reason: step.finishReason })}`}
+      </p>
+      {step.price && (
+        <p className="text-muted-foreground">
+          {step.price.currency} ·{' '}
+          {t('orcaCjk.rateSummary', 'Input {{input}} · Output {{output}} · Cached {{cached}}', {
+            input: step.price.inputPerMillion,
+            output: step.price.outputPerMillion,
+            cached: step.price.cachedInputPerMillion ?? step.price.inputPerMillion
+          })}{' '}
+          {step.price.updatedAt && new Date(step.price.updatedAt).toLocaleDateString(locale)}
+        </p>
+      )}
+      {error && (
+        <p className="text-destructive">
+          {error} {step.errorCode && `(${step.errorCode})`}
+        </p>
+      )}
+      {step.reviews?.map((r) => (
+        <p key={r.memberId} className="whitespace-pre-wrap">
+          <strong>
+            {t('orcaCjk.reviewFor', 'Review of {{person}}', {
+              person: name(r.memberId)
+            })}{' '}
+            ·{' '}
+          </strong>
+          {r.text}
+        </p>
+      ))}
+      {step.text &&
+        (step.reviews?.length ? (
+          <details>
+            <summary className="cursor-pointer">{t('orcaCjk.raw', 'Original response')}</summary>
+            <p className="whitespace-pre-wrap">{step.text}</p>
+          </details>
+        ) : (
+          <p className="whitespace-pre-wrap text-sm">{step.text}</p>
+        ))}
+      <div className="flex flex-wrap gap-1">
+        {step.text && <CopyText text={step.text} />}
+        {onRetry && retryable && (
+          <Button variant="outline" size="toolbar" onClick={() => onRetry(step)}>
+            {repair
+              ? t('orcaCjk.repair', 'Repair review (+1 request)')
+              : t('orcaCjk.retryStep', 'Retry this step only (+1 request)')}
+          </Button>
+        )}
+      </div>
     </div>
   )
 }

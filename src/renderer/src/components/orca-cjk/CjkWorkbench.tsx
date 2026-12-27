@@ -124,6 +124,20 @@ function Setup({
   )
 }
 
+function WorkbenchPanel({
+  children,
+  ...props
+}: Pick<
+  React.ComponentProps<typeof TabsContent>,
+  'value' | 'children' | 'forceMount' | 'inert'
+>): React.JSX.Element {
+  return (
+    <TabsContent {...props} className="min-h-0 data-[state=inactive]:hidden">
+      <div className="scrollbar-sleek h-full space-y-5 overflow-y-auto px-5 py-2">{children}</div>
+    </TabsContent>
+  )
+}
+
 export default function CjkWorkbench({
   api,
   open,
@@ -160,8 +174,6 @@ export default function CjkWorkbench({
     history: t('orcaCjk.history', 'History'),
     evaluation: t('orcaCjk.evaluation', 'Evaluation')
   }
-  const panel =
-    'scrollbar-sleek min-h-0 space-y-5 overflow-y-auto px-5 py-4 data-[state=inactive]:hidden'
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
@@ -176,7 +188,7 @@ export default function CjkWorkbench({
             setPage(id)
             setError('')
           }}
-          className="min-h-0 flex-1 gap-0"
+          className="min-h-0 flex-1"
         >
           <div className="flex flex-wrap items-center gap-3 border-b px-5 py-3 pr-12">
             <div className="mr-auto flex items-center gap-2">
@@ -208,10 +220,10 @@ export default function CjkWorkbench({
           </div>
           {profile ? (
             <>
-              <TabsContent value="setup" className={panel} inert={w.busy}>
+              <WorkbenchPanel value="setup" inert={w.busy}>
                 <Setup api={api} workbench={w} />
-              </TabsContent>
-              <TabsContent value="connections" className={panel}>
+              </WorkbenchPanel>
+              <WorkbenchPanel value="connections">
                 <Connection
                   api={api}
                   profile={profile}
@@ -248,8 +260,8 @@ export default function CjkWorkbench({
                     </Button>
                   </div>
                 )}
-              </TabsContent>
-              <TabsContent value="skills" className={panel} forceMount>
+              </WorkbenchPanel>
+              <WorkbenchPanel value="skills" forceMount>
                 <Skills
                   api={api}
                   config={config}
@@ -257,8 +269,8 @@ export default function CjkWorkbench({
                   onChange={setConfig}
                   onLibrary={setLibrary}
                 />
-              </TabsContent>
-              <TabsContent value="prices" className={panel} forceMount>
+              </WorkbenchPanel>
+              <WorkbenchPanel value="prices" forceMount>
                 <Prices
                   api={api}
                   profile={profile}
@@ -266,8 +278,8 @@ export default function CjkWorkbench({
                   onChange={setPrices}
                   onConnect={() => setPage('connections')}
                 />
-              </TabsContent>
-              <TabsContent value="results" className={panel}>
+              </WorkbenchPanel>
+              <WorkbenchPanel value="results">
                 {run && (
                   <Results
                     key={run.id}
@@ -277,8 +289,8 @@ export default function CjkWorkbench({
                     onRetry={w.retry}
                   />
                 )}
-              </TabsContent>
-              <TabsContent value="history" className={panel}>
+              </WorkbenchPanel>
+              <WorkbenchPanel value="history">
                 <History
                   api={api}
                   prices={prices}
@@ -288,10 +300,10 @@ export default function CjkWorkbench({
                   onLive={() => setPage('results')}
                   onNew={() => setPage('setup')}
                 />
-              </TabsContent>
-              <TabsContent value="evaluation" className={panel}>
+              </WorkbenchPanel>
+              <WorkbenchPanel value="evaluation">
                 <Evaluation api={api} />
-              </TabsContent>
+              </WorkbenchPanel>
               <Actions api={api} workbench={w} />
             </>
           ) : (

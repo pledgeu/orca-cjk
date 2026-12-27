@@ -48,9 +48,8 @@ export function Template({
       }
     } catch (reason) {
       setError(actionError(t, reason))
-    } finally {
-      setBusy(false)
     }
+    setBusy(false)
   }
   return (
     <Popover
@@ -67,33 +66,31 @@ export function Template({
           {t('orcaCjk.template', 'Export template')}
         </Button>
       </PopoverTrigger>
-      <PopoverContent
-        tone="security"
-        align="end"
-        className="max-w-[calc(100vw-2rem)] space-y-3 p-3"
-      >
-        <p className="text-xs text-muted-foreground">
-          {t(
-            'orcaCjk.templateNote',
-            'The JSON includes roles, model settings and skill digests. Check for sensitive content before sharing.'
-          )}
-        </p>
-        <Label variant="dialog">
-          <Checkbox
-            checked={include}
-            onCheckedChange={(value) => setInclude(value === true)}
-            disabled={busy}
-          />
-          {t('orcaCjk.includeSkills', 'Include full skill text')}
-        </Label>
-        {error && (
-          <p className="text-xs text-destructive" role="alert">
-            {error}
+      <PopoverContent tone="security" align="end" className="max-w-[calc(100vw-2rem)]">
+        <div className="space-y-3 p-3">
+          <p className="text-xs text-muted-foreground">
+            {t(
+              'orcaCjk.templateNote',
+              'The JSON includes roles, model settings and skill digests. Check for sensitive content before sharing.'
+            )}
           </p>
-        )}
-        <Button size="sm" disabled={busy} onClick={() => void save()}>
-          {t('orcaCjk.export', 'Export')}
-        </Button>
+          <Label variant="dialog">
+            <Checkbox
+              checked={include}
+              onCheckedChange={(value) => setInclude(value === true)}
+              disabled={busy}
+            />
+            {t('orcaCjk.includeSkills', 'Include full skill text')}
+          </Label>
+          {error && (
+            <p className="text-xs text-destructive" role="alert">
+              {error}
+            </p>
+          )}
+          <Button size="sm" disabled={busy} onClick={() => void save()}>
+            {t('orcaCjk.export', 'Export')}
+          </Button>
+        </div>
       </PopoverContent>
     </Popover>
   )

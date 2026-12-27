@@ -32,7 +32,10 @@ function sumCosts(items: { currency?: string; costEstimate?: number }[]) {
   return { currency, costEstimate: items.reduce((sum, s) => sum + (s.costEstimate ?? 0), 0) }
 }
 
-type PlannedStep = Pick<CjkStep, 'stage' | 'keyId' | 'model' | 'currency' | 'costEstimate'> & {
+type PlannedStep = Pick<
+  CjkStep,
+  'id' | 'stage' | 'keyId' | 'model' | 'currency' | 'costEstimate'
+> & {
   input: number
   output: number
 }
@@ -44,7 +47,13 @@ export function estimateCjk(config: CjkConfig, prompt: string, prices: PriceEntr
   const task = tokenEstimate(prompt)
   const draftSize = 1200
   const reviewSize = 500
-  function append(member: CjkMember, stage: CjkStep['stage'], extra: number, output: number) {
+  function append(
+    member: CjkMember,
+    stage: CjkStep['stage'],
+    extra: number,
+    output: number,
+    reviewIndex = 0
+  ) {
     const keyId = member.keyId ?? 'default'
     const model = member.model.trim()
     const price = prices.find((p) => p.model === model && p.keyId === keyId)
@@ -55,6 +64,7 @@ export function estimateCjk(config: CjkConfig, prompt: string, prices: PriceEntr
       member.skillIds.reduce((sum, id) => sum + (sizes.get(id) ?? 0), 0) +
       extra
     steps.push({
+      id: `${member.id}:${stage}:${reviewIndex}`,
       keyId,
       model,
       stage,
@@ -73,7 +83,7 @@ export function estimateCjk(config: CjkConfig, prompt: string, prices: PriceEntr
     const count = perDraft ? Math.min(authors.length - 1, config.reviewersPerDraft ?? 1) : 1
     for (const author of authors) {
       for (let i = 0; i < count; i++) {
-        append(author, 'review', 300 + draftSize * targets, reviewSize * targets)
+        append(author, 'review', 300 + draftSize * targets, reviewSize * targets, i)
       }
     }
   }

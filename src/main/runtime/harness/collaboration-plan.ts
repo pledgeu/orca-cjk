@@ -25,21 +25,8 @@ function retryTarget(resume?: Resume) {
   return previous
 }
 
-export function planCollaboration(
-  id: string,
-  connections: ReadonlyMap<string, CjkConnection>,
-  request: CjkRequest,
-  resume?: Resume
-) {
-  const { prompt, skills, ...options } = request
-  const settings = structuredClone(options)
-  const config = { ...settings, prompt, skills }
-  const { members, editor, mode, maxCalls, concurrency } = config
-  const authors = mode === 'single' ? members.slice(0, 1) : members
-  const participants = mode === 'single' ? authors : [...authors, editor]
-  const previous = retryTarget(resume)
-  const repair = resume && 'repair' in resume && resume.repair
-  const planned = resume ? (repair ? 2 : 1) : cjkPlannedCalls(config)
+function validatePlan(config: CjkRequest, authors: CjkMember[], planned: number) {
+  const { prompt, mode, maxCalls, concurrency } = config
   if (!prompt.trim() || authors.length < (mode === 'single' ? 1 : 2) || authors.length > 12) {
     throw new Error('请填写任务，并检查作答成员数量。')
   }
@@ -65,6 +52,15 @@ export function planCollaboration(
   if ([...required].some((memberId) => !authors.some((member) => member.id === memberId))) {
     throw new Error('请检查必需成员配置。')
   }
+  return required
+}
+
+function prepareMembers(
+  request: CjkRequest,
+  participants: CjkMember[],
+  connections: ReadonlyMap<string, CjkConnection>
+) {
+  const { skills } = request
   const skillMap = new Map(skills.map((skill) => [skill.id, skill]))
   const instructions = new Map<string, string>()
   const gateways = new Map<string, CjkConnection>()
@@ -89,6 +85,26 @@ export function planCollaboration(
       throw new Error('请从任务和成员配置中移除凭据。')
     }
   }
+  return { instructions, gateways }
+}
+
+export function planCollaboration(
+  id: string,
+  connections: ReadonlyMap<string, CjkConnection>,
+  request: CjkRequest,
+  resume?: Resume
+) {
+  const { prompt, skills, ...options } = request
+  const settings = structuredClone(options)
+  const config = { ...settings, prompt, skills }
+  const { members, editor, mode } = config
+  const authors = mode === 'single' ? members.slice(0, 1) : members
+  const participants = mode === 'single' ? authors : [...authors, editor]
+  const previous = retryTarget(resume)
+  const repair = resume && 'repair' in resume && resume.repair
+  const planned = resume ? (repair ? 2 : 1) : cjkPlannedCalls(config)
+  const required = validatePlan(config, authors, planned)
+  const { instructions, gateways } = prepareMembers(request, participants, connections)
   const source = resume?.source
   if (
     source &&

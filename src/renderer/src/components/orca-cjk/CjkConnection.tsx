@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
 import { stripIpcInvokeWrapper } from '@/runtime/errors/ipc-invoke-wrapper'
+import { getIntlLocale } from '@/i18n/i18n'
 import { useTranslate } from '@/i18n/use-translate'
 import { Confirm } from './CjkControls'
 
@@ -121,6 +122,85 @@ function useGatewayConnection({ api, profile, onProfile, onModels, onBusy }: Con
   }
 }
 
+function ConnectedKey({
+  connection,
+  now,
+  disabled,
+  onRefresh,
+  onRemove
+}: {
+  connection: CjkProfile['keys'][number]
+  now: number
+  disabled: boolean
+  onRefresh: () => void
+  onRemove: () => void
+}): React.JSX.Element {
+  const t = useTranslate()
+  return (
+    <div className="rounded-lg border px-3 py-2 text-xs">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="wrap-anywhere text-sm font-medium">{connection.name}</span>
+        <span className="mr-auto text-muted-foreground">
+          {connection.keyStorage === 'encrypted'
+            ? t('orcaCjk.encrypted', 'Encrypted on this device')
+            : t('orcaCjk.session', 'This session only')}
+        </span>
+        <Button variant="ghost" size="xs" disabled={disabled} onClick={onRefresh}>
+          {t('orcaCjk.reloadModels', 'Refresh models')}
+        </Button>
+        <Button variant="ghost" size="xs" disabled={disabled} onClick={onRemove}>
+          {t('orcaCjk.clearKey', 'Remove key')}
+        </Button>
+      </div>
+      <p className="select-text wrap-anywhere font-mono">{connection.baseUrl}</p>
+      {!!connection.models?.length && (
+        <details className="group mt-2">
+          <summary className="flex cursor-pointer list-none items-center gap-1 text-muted-foreground">
+            <ChevronRight className="size-3.5 group-open:rotate-90" />
+            {t('orcaCjk.cache', '{{total}} cached models · {{date}}', {
+              total: connection.models.length,
+              date: new Date(connection.models[0].seenAt).toLocaleString(getIntlLocale())
+            })}
+            {now - connection.models[0].seenAt >= 86_400_000 &&
+              t('orcaCjk.stale', 'Over 24 hours old. Refresh to update.')}
+          </summary>
+          <div className="scrollbar-sleek mt-2 max-h-56 divide-y overflow-auto">
+            {connection.models.map((m) => (
+              <div className="flex flex-wrap items-center gap-2 py-2" key={m.id}>
+                <span className="mr-auto font-mono select-text wrap-anywhere">{m.id}</span>
+                {m.capabilities?.usage !== undefined && (
+                  <span className="flex items-center gap-1">
+                    <ChartNoAxesColumn className="size-3.5" />
+                    {m.capabilities.usage
+                      ? t('orcaCjk.hasUsage', 'Usage reported')
+                      : t('orcaCjk.noUsage', 'No usage reported')}
+                  </span>
+                )}
+                {m.capabilities?.stream === false && (
+                  <span>{t('orcaCjk.streamUnavailable', 'No stream observed')}</span>
+                )}
+                {m.capabilities?.stream && (
+                  <span className="flex items-center gap-1">
+                    <Waves className="size-3.5" />
+                    {t('orcaCjk.streamObserved', 'Streaming observed')}
+                  </span>
+                )}
+                {m.capabilities?.finishReason && (
+                  <span className="wrap-anywhere text-muted-foreground">
+                    {t('orcaCjk.finish', 'Finish · {{reason}}', {
+                      reason: m.capabilities.finishReason
+                    })}
+                  </span>
+                )}
+              </div>
+            ))}
+          </div>
+        </details>
+      )}
+    </div>
+  )
+}
+
 export function Connection(props: ConnectionProps): React.JSX.Element {
   const t = useTranslate()
   const { profile, locked } = props
@@ -171,77 +251,14 @@ export function Connection(props: ConnectionProps): React.JSX.Element {
             )}
           </div>
           {profile.keys.map((k) => (
-            <div key={k.id} className="rounded-lg border px-3 py-2 text-xs">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="wrap-anywhere text-sm font-medium">{k.name}</span>
-                <span className="mr-auto text-muted-foreground">
-                  {k.keyStorage === 'encrypted'
-                    ? t('orcaCjk.encrypted', 'Encrypted on this device')
-                    : t('orcaCjk.session', 'This session only')}
-                </span>
-                <Button
-                  variant="ghost"
-                  size="xs"
-                  disabled={busy || editing}
-                  onClick={() => void update('refresh', k.id)}
-                >
-                  {t('orcaCjk.reloadModels', 'Refresh models')}
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="xs"
-                  disabled={busy || editing}
-                  onClick={() => setRemove(k)}
-                >
-                  {t('orcaCjk.clearKey', 'Remove key')}
-                </Button>
-              </div>
-              <p className="select-text wrap-anywhere font-mono">{k.baseUrl}</p>
-              {!!k.models?.length && (
-                <details className="group mt-2">
-                  <summary className="flex cursor-pointer list-none items-center gap-1 text-muted-foreground">
-                    <ChevronRight className="size-3.5 group-open:rotate-90" />
-                    {t('orcaCjk.cache', '{{total}} cached models · {{date}}', {
-                      total: k.models.length,
-                      date: new Date(k.models[0].seenAt).toLocaleString()
-                    })}
-                    {now - k.models[0].seenAt >= 86_400_000 &&
-                      t('orcaCjk.stale', 'Over 24 hours old. Refresh to update.')}
-                  </summary>
-                  <div className="scrollbar-sleek mt-2 max-h-56 divide-y overflow-auto">
-                    {k.models.map((m) => (
-                      <div className="flex flex-wrap items-center gap-2 py-2" key={m.id}>
-                        <span className="mr-auto font-mono select-text wrap-anywhere">{m.id}</span>
-                        {m.capabilities?.usage !== undefined && (
-                          <span className="flex items-center gap-1">
-                            <ChartNoAxesColumn className="size-3.5" />
-                            {m.capabilities.usage
-                              ? t('orcaCjk.hasUsage', 'Usage reported')
-                              : t('orcaCjk.noUsage', 'No usage reported')}
-                          </span>
-                        )}
-                        {m.capabilities?.stream === false && (
-                          <span>{t('orcaCjk.streamUnavailable', 'No stream observed')}</span>
-                        )}
-                        {m.capabilities?.stream && (
-                          <span className="flex items-center gap-1">
-                            <Waves className="size-3.5" />
-                            {t('orcaCjk.streamObserved', 'Streaming observed')}
-                          </span>
-                        )}
-                        {m.capabilities?.finishReason && (
-                          <span className="wrap-anywhere text-muted-foreground">
-                            {t('orcaCjk.finish', 'Finish · {{reason}}', {
-                              reason: m.capabilities.finishReason
-                            })}
-                          </span>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                </details>
-              )}
-            </div>
+            <ConnectedKey
+              key={k.id}
+              connection={k}
+              now={now}
+              disabled={busy || editing}
+              onRefresh={() => void update('refresh', k.id)}
+              onRemove={() => setRemove(k)}
+            />
           ))}
         </>
       )}

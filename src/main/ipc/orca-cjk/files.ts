@@ -3,6 +3,7 @@ import { homedir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 import { dialog } from 'electron'
 import { z } from 'zod'
+import { isRepoOnCatalogHost } from '#shared/execution-host/execution-host'
 import type { CjkEvalSummary } from '#shared/orca-cjk'
 import { lazyZodSchema } from '#shared/schema/lazy-zod-schema'
 import { splitWorktreeIdForFilesystem } from '#shared/worktree/id'
@@ -17,7 +18,7 @@ export function library(store: Store) {
     return new SkillLibrary()
   }
   const repo = store.getRepo(workspace.repoId)
-  if (!repo || repo.connectionId || (repo.executionHostId && repo.executionHostId !== 'local')) {
+  if (!repo || !isRepoOnCatalogHost(repo)) {
     return new SkillLibrary()
   }
   const meta = store.getWorktreeMeta(id)

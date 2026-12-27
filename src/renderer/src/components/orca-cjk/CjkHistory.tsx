@@ -4,6 +4,7 @@ import { toast } from 'sonner'
 import type { CjkRun, CjkRunSummary, OrcaCjkApi, PriceEntry } from '#shared/orca-cjk'
 import { Button } from '@/components/ui/button'
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
+import { getIntlLocale } from '@/i18n/i18n'
 import { useTranslate } from '@/i18n/use-translate'
 import { actionError, Choice, Confirm } from './CjkControls'
 import { costText } from './CjkPrices'
@@ -26,9 +27,8 @@ export function RunExport({ api, id }: { api: OrcaCjkApi; id: string }): React.J
       }
     } catch (reason) {
       setError(actionError(t, reason))
-    } finally {
-      setBusy(false)
     }
+    setBusy(false)
   }
   return (
     <div className="flex flex-wrap items-center gap-1">
@@ -52,36 +52,14 @@ export function RunExport({ api, id }: { api: OrcaCjkApi; id: string }): React.J
   )
 }
 
-export function History({
-  api,
-  prices,
-  onRetry,
-  onDelete,
-  onLive,
-  running,
-  onNew
-}: {
-  api: OrcaCjkApi
-  prices: PriceEntry[]
-  onRetry?: RetryStep
-  onDelete: (id: string) => void
-  running: boolean
-  onLive: () => void
-  onNew: () => void
-}): React.JSX.Element {
+function useRunHistory(api: OrcaCjkApi, running: boolean, onLive: () => void) {
   const t = useTranslate()
   const [runs, setRuns] = useState<CjkRunSummary[]>([])
   const [detail, setDetail] = useState<CjkRun>()
-  const [remove, setRemove] = useState<CjkRunSummary>()
-  const [mode, setMode] = useState('all')
-  const [status, setStatus] = useState('all')
-  const [days, setDays] = useState('all')
   const [busy, setBusy] = useState(true)
   const [error, setError] = useState('')
   const [refresh, setRefresh] = useState(0)
   const [now, setNow] = useState(0)
-  const modes = modeLabels(t)
-  const statuses = runLabels(t)
   useEffect(() => {
     let disposed = false
     async function load() {
@@ -131,9 +109,8 @@ export function History({
       } else {
         const record = await api.getRun(run.id)
         if (!record) {
-          throw new Error(t('orcaCjk.noRun', 'Run no longer available. Refresh the history.'))
-        }
-        if (record.status === 'running') {
+          setError(t('orcaCjk.noRun', 'Run no longer available. Refresh the history.'))
+        } else if (record.status === 'running') {
           onLive()
         } else {
           setDetail(record)
@@ -141,10 +118,51 @@ export function History({
       }
     } catch (reason) {
       setError(actionError(t, reason))
-    } finally {
-      setBusy(false)
     }
+    setBusy(false)
   }
+  return {
+    runs,
+    setRuns,
+    detail,
+    setDetail,
+    busy,
+    error,
+    now,
+    act,
+    refresh: () => setRefresh((r) => r + 1)
+  }
+}
+
+export function History({
+  api,
+  prices,
+  onRetry,
+  onDelete,
+  onLive,
+  running,
+  onNew
+}: {
+  api: OrcaCjkApi
+  prices: PriceEntry[]
+  onRetry?: RetryStep
+  onDelete: (id: string) => void
+  running: boolean
+  onLive: () => void
+  onNew: () => void
+}): React.JSX.Element {
+  const t = useTranslate()
+  const { runs, setRuns, detail, setDetail, busy, error, now, act, refresh } = useRunHistory(
+    api,
+    running,
+    onLive
+  )
+  const [remove, setRemove] = useState<CjkRunSummary>()
+  const [mode, setMode] = useState('all')
+  const [status, setStatus] = useState('all')
+  const [days, setDays] = useState('all')
+  const modes = modeLabels(t)
+  const statuses = runLabels(t)
   if (detail) {
     return (
       <div className="space-y-4">
@@ -154,7 +172,7 @@ export function History({
             {t('orcaCjk.history', 'History')}
           </Button>
           <p className="mr-auto text-xs text-muted-foreground">
-            {new Date(detail.startedAt).toLocaleString()} · {modes[detail.mode]} ·{' '}
+            {new Date(detail.startedAt).toLocaleString(getIntlLocale())} · {modes[detail.mode]} ·{' '}
             {statuses[detail.status]}
           </p>
           <RunExport api={api} id={detail.id} />
@@ -201,7 +219,7 @@ export function History({
           variant="outline"
           size="toolbar"
           disabled={busy}
-          onClick={() => setRefresh((r) => r + 1)}
+          onClick={refresh}
         >
           {t('orcaCjk.refresh', 'Refresh')}
         </Button>
@@ -233,35 +251,38 @@ export function History({
           <div key={r.id} className="flex flex-wrap items-center gap-2 py-2">
             <Button
               variant="ghost-inset"
-              className="h-auto min-w-48 flex-1 flex-col items-start gap-1 px-2 py-2 text-left font-normal"
+              size="menu"
+              className="h-auto min-w-48 flex-1 text-left"
               disabled={busy}
               onClick={() => void act(r, false)}
             >
-              <span className="flex max-w-full items-center gap-2 text-sm font-medium">
-                {r.pinned && <Pin />}
-                <span className="truncate">
-                  {r.preview || new Date(r.createdAt).toLocaleString()}
+              <span className="flex w-full min-w-0 flex-col items-start gap-1 font-normal">
+                <span className="flex max-w-full items-center gap-2 text-sm font-medium">
+                  {r.pinned && <Pin />}
+                  <span className="truncate">
+                    {r.preview || new Date(r.createdAt).toLocaleString(getIntlLocale())}
+                  </span>
                 </span>
-              </span>
-              <span className="text-xs whitespace-normal text-muted-foreground">
-                {r.preview && `${new Date(r.createdAt).toLocaleString()} · `}
-                {modes[r.mode]} · {statuses[r.status]} ·{' '}
-                {t('orcaCjk.historyStats', '{{members}} authors · {{calls}} attempts', {
-                  members: r.memberCount,
-                  calls: r.callsAttempted
-                })}{' '}
-                {r.usage?.total !== undefined && (
-                  <>· {t('orcaCjk.totalTokens', '{{total}} tokens', { total: r.usage.total })} </>
+                <span className="text-xs whitespace-normal text-muted-foreground">
+                  {r.preview && `${new Date(r.createdAt).toLocaleString(getIntlLocale())} · `}
+                  {modes[r.mode]} · {statuses[r.status]} ·{' '}
+                  {t('orcaCjk.historyStats', '{{members}} authors · {{calls}} attempts', {
+                    members: r.memberCount,
+                    calls: r.callsAttempted
+                  })}{' '}
+                  {r.usage?.total !== undefined && (
+                    <>· {t('orcaCjk.totalTokens', '{{total}} tokens', { total: r.usage.total })} </>
+                  )}
+                  · {costText(t, r)}
+                </span>
+                {r.unknownCharges > 0 && (
+                  <span className="text-xs whitespace-normal">
+                    {t('orcaCjk.unknownCharges', 'Unconfirmed charges · {{count}}', {
+                      count: r.unknownCharges
+                    })}
+                  </span>
                 )}
-                · {costText(t, r)}
               </span>
-              {r.unknownCharges > 0 && (
-                <span className="text-xs whitespace-normal">
-                  {t('orcaCjk.unknownCharges', 'Unconfirmed charges · {{count}}', {
-                    count: r.unknownCharges
-                  })}
-                </span>
-              )}
             </Button>
             <div className="flex gap-1">
               <Button
@@ -292,7 +313,7 @@ export function History({
           description={t(
             'orcaCjk.deleteRunConfirm',
             'Permanently remove the run from {{date}}, including its responses and events?',
-            { date: new Date(remove.createdAt).toLocaleString() }
+            { date: new Date(remove.createdAt).toLocaleString(getIntlLocale()) }
           )}
           onClose={() => setRemove(undefined)}
           onConfirm={async () => {

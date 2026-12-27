@@ -13,7 +13,7 @@ import {
   declaredSkillMetadata,
   summarizeSkillMarkdown
 } from '#shared/skills/discovery/skill-metadata'
-import { removeFileAtomicallyIfUnchanged } from '../../../filesystem/atomic-file-publication'
+import { removeUnchangedSkill } from './remove-unchanged'
 import { syncDirectory } from '../../../filesystem/durable-file-write'
 import { digestSkill, validSkillLength } from './digest'
 
@@ -221,7 +221,7 @@ export class SkillLibrary {
       )
       if (
         (expectedDigest !== undefined && expectedDigest !== skill.digest) ||
-        !removeFileAtomicallyIfUnchanged(file, original)
+        !(await removeUnchangedSkill(file, original))
       ) {
         throw new Error('Skill 已变更。')
       }

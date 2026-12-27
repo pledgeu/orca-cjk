@@ -39,19 +39,14 @@ function validLimits(config: CjkConfig): boolean {
   )
 }
 
-export function useCjkWorkbench(api: OrcaCjkApi, open: boolean) {
+function useWorkbenchData(api: OrcaCjkApi, open: boolean) {
   const t = useTranslate()
   const [profile, setProfile] = useState<CjkProfile>()
   const [config, setConfig] = useState(() => initialConfig(t))
-  const [prompt, setPrompt] = useState('')
   const [run, setRun] = useState<CjkRun | null>(null)
   const [page, setPage] = useState('setup')
   const [prices, setPrices] = useState<PriceEntry[]>([])
   const [library, setLibrary] = useState<CjkSkill[]>([])
-  const [confirmed, setConfirmed] = useState<string[]>([])
-  const [connecting, setConnecting] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const [attempted, setAttempted] = useState(false)
   const [error, setError] = useState('')
   const [load, setLoad] = useState(0)
   const reportLoadError = useEffectEvent((reason: unknown) =>
@@ -82,41 +77,24 @@ export function useCjkWorkbench(api: OrcaCjkApi, open: boolean) {
     }
     let disposed = false
     const unsubscribe = api.onProgress((next) => setRun((previous) => newest(previous, next)))
-    void Promise.all([api.profile(), api.current()])
-      .then(([initial, current]) => {
-        if (!disposed) {
-          initialize(initial, current)
-        }
-      })
-      .catch((reason) => {
-        if (!disposed) {
-          reportLoadError(reason)
-        }
-      })
-    void api
-      .prices()
-      .then((entries) => {
-        if (!disposed) {
-          setPrices(entries)
-        }
-      })
-      .catch((reason) => {
-        if (!disposed) {
-          reportLoadError(reason)
-        }
-      })
-    void api
-      .listSkills()
-      .then((skills) => {
-        if (!disposed) {
-          setLibrary(skills)
-        }
-      })
-      .catch((reason) => {
-        if (!disposed) {
-          reportLoadError(reason)
-        }
-      })
+    function read<T>(request: Promise<T>, apply: (value: T) => void) {
+      void request
+        .then((value) => {
+          if (!disposed) {
+            apply(value)
+          }
+        })
+        .catch((reason) => {
+          if (!disposed) {
+            reportLoadError(reason)
+          }
+        })
+    }
+    read(Promise.all([api.profile(), api.current()]), ([initial, current]) =>
+      initialize(initial, current)
+    )
+    read(api.prices(), setPrices)
+    read(api.listSkills(), setLibrary)
     return () => {
       disposed = true
       unsubscribe()
@@ -151,6 +129,39 @@ export function useCjkWorkbench(api: OrcaCjkApi, open: boolean) {
       Object.fromEntries(profile?.keys.map((k) => [k.id, k.models?.map((m) => m.id) ?? []]) ?? []),
     [profile]
   )
+  return {
+    profile,
+    setProfile,
+    models,
+    config,
+    setConfig,
+    run,
+    setRun,
+    page,
+    setPage,
+    prices,
+    setPrices,
+    library,
+    setLibrary,
+    error,
+    setError,
+    reload: () => {
+      setError('')
+      setLoad(load + 1)
+    },
+    running
+  }
+}
+
+export function useCjkWorkbench(api: OrcaCjkApi, open: boolean) {
+  const t = useTranslate()
+  const { setRun, ...data } = useWorkbenchData(api, open)
+  const { profile, config, setPage, setError, library, setLibrary, run, running } = data
+  const [prompt, setPrompt] = useState('')
+  const [confirmed, setConfirmed] = useState<string[]>([])
+  const [connecting, setConnecting] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [attempted, setAttempted] = useState(false)
   const authors = activeAuthors(config)
   const participants = config.mode === 'single' ? authors : [...authors, config.editor]
   const modelCount = new Set(participants.map((m) => m.model.trim()).filter(Boolean)).size
@@ -212,27 +223,26 @@ export function useCjkWorkbench(api: OrcaCjkApi, open: boolean) {
       }
     }
     setBusy(true)
-    try {
-      if (start) {
-        if (config.skills.some((s) => s.source)) {
-          const fresh = await api.listSkills()
-          setLibrary(fresh)
-          if (changes(fresh).length) {
-            setError(
-              t('orcaCjk.chooseVersion', 'Choose which version of each changed skill to send.')
-            )
-            return
-          }
+    await sendOrSave(start)
+      .catch((reason: unknown) => setError(actionError(t, reason)))
+      .finally(() => setBusy(false))
+  }
+  async function sendOrSave(start: boolean): Promise<void> {
+    if (start) {
+      if (config.skills.some((s) => s.source)) {
+        const fresh = await api.listSkills()
+        setLibrary(fresh)
+        if (changes(fresh).length) {
+          setError(
+            t('orcaCjk.chooseVersion', 'Choose which version of each changed skill to send.')
+          )
+          return
         }
-        showRun(await api.start({ ...config, prompt }))
-      } else {
-        await api.saveConfig(config)
-        toast.success(t('orcaCjk.saved', 'Saved members and skills on this device'))
       }
-    } catch (reason) {
-      setError(actionError(t, reason))
-    } finally {
-      setBusy(false)
+      showRun(await api.start({ ...config, prompt }))
+    } else {
+      await api.saveConfig(config)
+      toast.success(t('orcaCjk.saved', 'Saved members and skills on this device'))
     }
   }
   async function retry(source: CjkRun, step: CjkStep): Promise<void> {
@@ -240,11 +250,10 @@ export function useCjkWorkbench(api: OrcaCjkApi, open: boolean) {
       return
     }
     setBusy(true)
-    try {
-      showRun(await api.retryStep(source.id, step.seq, step.status === 'needs_repair'))
-    } finally {
-      setBusy(false)
-    }
+    await api
+      .retryStep(source.id, step.seq, step.status === 'needs_repair')
+      .then(showRun)
+      .finally(() => setBusy(false))
   }
   async function stop(memberId?: string): Promise<void> {
     if (!run) {
@@ -258,33 +267,15 @@ export function useCjkWorkbench(api: OrcaCjkApi, open: boolean) {
   }
 
   return {
-    profile,
-    setProfile,
-    models,
-    config,
-    setConfig,
+    ...data,
     prompt,
     setPrompt,
-    run,
-    page,
-    setPage,
-    prices,
-    setPrices,
-    library,
-    setLibrary,
     changes: changes(library),
     keepVersion: (key: string) => setConfirmed((prev) => [...prev, key]),
     connecting,
     setConnecting,
     busy,
     attempted,
-    error,
-    setError,
-    reload: () => {
-      setError('')
-      setLoad(load + 1)
-    },
-    running,
     authorCount: authors.length,
     modelCount,
     calls,

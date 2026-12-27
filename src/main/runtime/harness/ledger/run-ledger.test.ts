@@ -1,11 +1,12 @@
 import { appendFile, mkdtemp, readFile, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, expect, it } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { CjkRun, CjkStep } from '#shared/orca-cjk'
 import { exportCjkRun } from './export'
 import { RunLedger } from './run-ledger'
 
+const now = Date.UTC(2026, 0, 15)
 const first = '11111111-1111-4111-8111-111111111111'
 const second = '22222222-2222-4222-8222-222222222222'
 const third = '33333333-3333-4333-8333-333333333333'
@@ -13,11 +14,13 @@ let directory: string
 let runs: string
 
 beforeEach(async () => {
+  vi.useFakeTimers({ now, toFake: ['Date'] })
   directory = await mkdtemp(join(tmpdir(), 'orca-cjk-ledger-'))
   runs = join(directory, 'orca-cjk', 'runs')
 })
 
 afterEach(async () => {
+  vi.useRealTimers()
   await rm(directory, { recursive: true, force: true })
 })
 
@@ -28,7 +31,7 @@ async function openLedger(): Promise<RunLedger> {
 }
 
 function completed(id: string, ageDays = 0, saveBodies = true): CjkRun {
-  const startedAt = Date.now() - ageDays * 86_400_000
+  const startedAt = now - ageDays * 86_400_000
   return {
     id,
     seq: 3,
@@ -106,7 +109,7 @@ it('recovers a torn log once, preserving the last receipt without dispatching or
     seq: 1,
     mode: 'team',
     status: 'running',
-    startedAt: Date.now(),
+    startedAt: now,
     attempted: 2,
     calls: 1,
     planned: 3,
