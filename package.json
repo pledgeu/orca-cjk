@@ -123,6 +123,7 @@
     "ensure:electron-runtime": "node config/scripts/native-build/node-addons/ensure-native-runtime.mjs --runtime=electron",
     "start": "node config/scripts/workspace-package-build/build-workspace-packages.mjs && node config/scripts/native-build/node-addons/ensure-native-runtime.mjs --runtime=electron && node config/scripts/development/launch/run-electron-vite-preview.mjs",
     "dev": "node config/scripts/workspace-package-build/build-workspace-packages.mjs && node config/scripts/native-build/node-addons/ensure-native-runtime.mjs --runtime=electron && node config/scripts/development/launch/run-electron-vite-dev.mjs",
+    "dev:cjk": "pnpm run build:packages && pnpm run ensure:electron-runtime && node config/scripts/development/launch/run-orca-cjk.mjs",
     "dev-stable-name": "node config/scripts/workspace-package-build/build-workspace-packages.mjs && node config/scripts/native-build/node-addons/ensure-native-runtime.mjs --runtime=electron && node config/scripts/development/launch/run-electron-vite-dev.mjs --stable-name",
     "dev:fresh": "node config/scripts/workspace-package-build/build-workspace-packages.mjs && node config/scripts/development/profile-seeding/dev-fresh-profile.mjs",
     "dev:seed-profile": "node config/scripts/development/profile-seeding/dev-profile-seed.mjs",

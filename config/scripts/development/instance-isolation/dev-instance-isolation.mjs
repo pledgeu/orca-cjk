@@ -283,7 +283,8 @@ export async function resolveDevInstancePorts({ forwardedArgs, instanceKey, env 
   )
   let cdpPort = readUserPassedDebugPort(forwardedArgs)
   let forwardedExtras = []
-  if (!userPassedPort) {
+  const autoDebug = env.ORCA_CJK_DEV !== '1' || env.ORCA_BACKGROUND_LAUNCH === '1'
+  if (!userPassedPort && (autoDebug || env.REMOTE_DEBUGGING_PORT)) {
     cdpPort = await resolveEnvOrPickedPort(
       env,
       'REMOTE_DEBUGGING_PORT',

@@ -76,17 +76,20 @@ export function getDevInstanceIdentity(
   const devLabel = cleanEnvValue(env.ORCA_DEV_INSTANCE_LABEL) ?? formatLabel(branch, worktreeName)
   const dockTitle =
     cleanEnvValue(env.ORCA_DEV_DOCK_TITLE) ?? `${BASE_APP_NAME}: ${branch ?? devLabel ?? 'dev'}`
+  const isCjk = env.ORCA_CJK_DEV === '1'
 
   return {
     name: dockTitle,
-    // Share one dev Keychain key; branch identity remains in the display name.
-    appName: `${BASE_APP_NAME} Dev`,
+    // Keep one Keychain namespace per edition across branches.
+    appName: isCjk ? 'Orca-CJK' : `${BASE_APP_NAME} Dev`,
     isDev: true,
     devLabel,
     devBranch: branch,
     devWorktreeName: worktreeName,
     devRepoRoot: repoRoot,
     dockBadgeLabel: null,
-    appUserModelId: createDevAppUserModelId(repoRoot ?? devLabel)
+    appUserModelId: isCjk
+      ? 'com.pledgeu.orca-cjk.dev'
+      : createDevAppUserModelId(repoRoot ?? devLabel)
   }
 }
