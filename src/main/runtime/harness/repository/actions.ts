@@ -141,13 +141,17 @@ export function createRepositoryActions(project: RepositoryProject, signal: Abor
     if (name === 'read_file' || name === 'shell') {
       const seen = history.get(digest)
       if (seen && content.length > 1024) {
-        return JSON.stringify({
-          exitCode: data.exitCode,
-          timedOut: data.timedOut,
-          truncated: data.truncated,
-          repeated: true,
-          note: `已重新执行。可见输出与第 ${seen} 次工具调用完全相同，请利用前文结果，按需缩小检查范围。`
-        })
+        return feedback.retain(
+          JSON.stringify({
+            operation: operations,
+            exitCode: data.exitCode,
+            timedOut: data.timedOut,
+            truncated: data.truncated,
+            repeated: true,
+            note: `已重新执行。可见输出与第 ${seen} 次工具调用完全相同，请利用前文结果，按需缩小检查范围。`
+          }),
+          content
+        )
       }
       if (ok) {
         const projected = feedback.project(JSON.stringify([name, input]), data, operations)
@@ -202,6 +206,7 @@ export function createRepositoryActions(project: RepositoryProject, signal: Abor
     execute,
     ready,
     checkpoint: () => progress.describe(!!verified),
+    materialize: feedback.materialize,
     resetReferences: () => {
       history.clear()
       feedback.reset()

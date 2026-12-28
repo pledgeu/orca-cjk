@@ -1,7 +1,8 @@
-import { rm } from 'node:fs/promises'
+import { lstat, rm } from 'node:fs/promises'
+import { join } from 'node:path'
 import type { RepositoryProject } from './actions'
 import { runIsolated } from './isolation'
-import { changes, prepareRepository } from './snapshot'
+import { changes, prepareRepository, readSnapshotFile } from './snapshot'
 import { safeOutput } from './tools'
 
 // Each probe flips one comparison in a disposable copy. Survival is a review hint, never a verdict.
@@ -57,7 +58,24 @@ export async function probeBoundaries(
   const survivors: string[] = []
   let tested = 0
   try {
-    for (const path of paths.slice(0, 5)) {
+    let bytes = 0
+    for (const name of files.keys()) {
+      deadline.throwIfAborted()
+      bytes += (await lstat(join(project.root, name))).size
+      if (bytes > 16 * 1024 * 1024) {
+        return '项目较大，跳过可选边界抽查。'
+      }
+    }
+    let attempts = 0
+    for (const path of paths) {
+      if (attempts >= 5) {
+        break
+      }
+      const { buffer } = await readSnapshotFile(project.root, files, path)
+      if (!/[<>]|==|!=/.test(buffer.toString('utf8'))) {
+        continue
+      }
+      attempts++
       deadline.throwIfAborted()
       const copy = await prepareRepository(project.root, deadline, false)
       try {

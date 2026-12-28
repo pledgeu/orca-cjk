@@ -31,6 +31,16 @@ function diff(before: string, after: string, previous: number) {
 }
 
 export function createFeedback() {
+  const original = new Map<string, string>()
+  function materialize(content: string) {
+    const [key] = content.split('\n', 1)
+    const full = original.get(key)
+    return full ? full + content.slice(key.length) : content
+  }
+  function retain(view: string, full: string) {
+    original.set(view, full)
+    return view
+  }
   const sources = new Map<string, { stdout: string; operation: number }>()
   function project(key: string, data: Receipt, operation: number) {
     if (
@@ -43,16 +53,19 @@ export function createFeedback() {
     }
     const source = sources.get(key)
     if (source && data.stdout === source.stdout) {
-      return JSON.stringify({
-        exitCode: 0,
-        repeated: true,
-        note: `已重新执行，完整输出同操作 ${source.operation}。`
-      })
+      return retain(
+        JSON.stringify({
+          exitCode: 0,
+          repeated: true,
+          note: `已重新执行，完整输出同操作 ${source.operation}。`
+        }),
+        JSON.stringify(data)
+      )
     }
     if (source) {
       const delta = diff(source.stdout, data.stdout, source.operation)
       if (delta) {
-        return JSON.stringify(delta)
+        return retain(JSON.stringify({ operation, ...delta }), JSON.stringify(data))
       }
     }
     // Delta references must always point to an actual full output in this context.
@@ -62,5 +75,13 @@ export function createFeedback() {
     sources.set(key, { stdout: data.stdout, operation })
     return JSON.stringify({ exitCode: 0, operation, stdout: data.stdout })
   }
-  return { project, reset: () => sources.clear() }
+  return {
+    project,
+    retain,
+    materialize,
+    reset() {
+      sources.clear()
+      original.clear()
+    }
+  }
 }

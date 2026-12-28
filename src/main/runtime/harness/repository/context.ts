@@ -106,10 +106,10 @@ function summarize(
     }
     const source = taskRead(call?.name, input)
     if (!failed && !data.repeated && source && typeof data.stdout === 'string' && data.stdout) {
-      if (!task && source === 'full') {
-        task = shorten(clean(data.stdout), 14_000)
-      } else if (!task) {
-        excerpts.push(shorten(clean(data.stdout), 7000))
+      if (source === 'full' && !data.truncated && data.stdout.length <= 14000) {
+        task = clean(data.stdout)
+      } else {
+        excerpts.push([shorten(clean(input), 120), shorten(clean(data.stdout), 4100)].join('\n'))
       }
       continue
     }
@@ -127,7 +127,7 @@ function summarize(
     header +
     JSON.stringify({
       'TASK.md': task || undefined,
-      taskExcerpts: !task && excerpts.length ? [...new Set(excerpts)].slice(-2) : undefined,
+      taskExcerpts: excerpts.length ? [...new Set(excerpts)].slice(-3) : undefined,
       progress: shorten(clean(progress), 1800),
       decisions: decisions.length > 3 ? [decisions[0], ...decisions.slice(-2)] : decisions,
       paths: [...paths].slice(-24),
@@ -143,7 +143,8 @@ export function compactContext(
   progress: string,
   force = false,
   root?: string,
-  lastInput = 0
+  lastInput = 0,
+  materialize?: (content: string) => string
 ) {
   const unchanged = { messages, removed: 0 }
   const before = JSON.stringify(messages).length
@@ -170,8 +171,12 @@ export function compactContext(
   if (hasSummary) {
     prefix.pop()
   }
-  const content = summarize(messages.slice(turns[0], cut), previous, progress, root)
-  const next: ChatMessage[] = [...prefix, { role: 'user', content }, ...messages.slice(cut)]
+  // A retained delta must not refer to an operation discarded at the cut.
+  const full = materialize
+    ? messages.map((m) => (m.role === 'tool' ? { ...m, content: materialize(m.content) } : m))
+    : messages
+  const content = summarize(full.slice(turns[0], cut), previous, progress, root)
+  const next: ChatMessage[] = [...prefix, { role: 'user', content }, ...full.slice(cut)]
   const removed = before - JSON.stringify(next).length
   // Do not invalidate a hot prefix just to save a small part of a recent large turn.
   return removed > (force ? 0 : Math.max(8000, active * 0.25))

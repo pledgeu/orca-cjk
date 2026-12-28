@@ -75,7 +75,8 @@ export function createRepositoryJob(
         actions.checkpoint(),
         truncated,
         project.root,
-        lastInput
+        lastInput,
+        actions.materialize
       )
       if (compacted.removed) {
         messages = compacted.messages

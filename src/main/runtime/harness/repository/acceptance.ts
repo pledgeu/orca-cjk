@@ -6,9 +6,10 @@ import { safeOutput } from './tools'
 
 type Project = Awaited<ReturnType<typeof prepareRepository>>
 type Manifest = Project['files']
-type Runner = 'unittest' | 'pytest'
+type Runner = 'unittest' | 'pytest' | 'load_tests'
 
 const suiteFile = /^tests\/(?:[^/]+\/)*(?:test_[^/]+|[^/]+_test)\.py$/
+const testPackage = /^tests\/(?:[^/]+\/)*__init__\.py$/
 const pytestPath = '.deps/pytest/__init__.py'
 const pytestTest =
   /^[ \t]*(?:from\s+pytest\b|import\s+(?:[\w.]+\s*,\s*)*pytest\b)|^(?:async\s+)?def\s+test_\w+\b|^class\s+Test\w*\s*:/m
@@ -49,6 +50,19 @@ class Result(unittest.TestResult):
             self.subpassed += 1
         super().addSubTest(test, subtest, err)
 
+class Hooks(unittest.TestLoader):
+    def _match_path(self, path, full_path, pattern):
+        if not super()._match_path(path, full_path, pattern):
+            return False
+        with open(full_path, "rb") as source:
+            return b"load_tests" in source.read()
+
+    def loadTestsFromModule(self, module, *, pattern=None):
+        if not callable(getattr(module, "load_tests", None)):
+            return self.suiteClass()
+        return unittest.TestLoader().loadTestsFromModule(module, pattern=pattern)
+
+loader = Hooks if len(sys.argv) > 1 else unittest.TestLoader
 result = Result()
 # Python 3.12 discovery descends into packages only. Start a new root for each namespace.
 for root, _, names in os.walk("tests"):
@@ -57,7 +71,7 @@ for root, _, names in os.walk("tests"):
     top = "." if root == "tests" and "__init__.py" in names else None
     modules = set(sys.modules)
     previous = sys.path[:]
-    suite = unittest.TestLoader().discover(root, "test_*.py", top_level_dir=top)
+    suite = loader().discover(root, "test_*.py", top_level_dir=top)
     suite.run(result)
     sys.path[:] = previous
     for name in set(sys.modules) - modules:
@@ -106,33 +120,51 @@ if code or counts.failed:
 print("CJK-OK", len(counts.ran), len(counts.passed - counts.skipped), 0, len(counts.skipped), file=receipt, flush=True)
 '`
 
-async function selectRunner(
+async function selectRunners(
   root: string,
   files: Manifest,
   pytest: boolean,
   signal: AbortSignal
-): Promise<Runner | undefined> {
+): Promise<Runner[]> {
   let unit = false
+  let usePytest = false
+  let hooks = false
   for (const path of files.keys()) {
-    if (!suiteFile.test(path)) {
+    if (!suiteFile.test(path) && !testPackage.test(path)) {
       continue
     }
     signal.throwIfAborted()
     const { buffer } = await readSnapshotFile(root, files, path)
     const source = buffer.toString('utf8')
     const standard = /\/test_[^/]+\.py$/.test(path)
-    if (pytest && (pytestTest.test(source) || (!standard && usesUnittest(source)))) {
-      return 'pytest'
+    if (standard || testPackage.test(path)) {
+      hooks ||= /^def\s+load_tests\s*\(/m.test(source)
     }
     if (standard && usesUnittest(source)) {
       unit = true
-      if (!pytest) {
-        break
-      }
+    }
+    if (!pytest && (unit || hooks)) {
+      return ['unittest']
+    }
+    if (
+      pytest &&
+      suiteFile.test(path) &&
+      (pytestTest.test(source) || (!standard && usesUnittest(source)))
+    ) {
+      usePytest = true
+    }
+    // pytest collects TestCase classes but ignores the unittest load_tests protocol.
+    if (usePytest && hooks) {
+      return ['load_tests', 'pytest']
     }
   }
-  return unit ? 'unittest' : undefined
+  if (usePytest) {
+    return ['pytest']
+  }
+  return unit || hooks ? ['unittest'] : []
 }
+
+const commands = { unittest: runTests, pytest: runPytest, load_tests: `${runTests} hooks` }
 
 async function restoreTests(project: Project, root: string, signal: AbortSignal) {
   await rm(join(root, 'tests'), { recursive: true, force: true })
@@ -162,8 +194,7 @@ async function checkSuite(
     if (original) {
       await restoreTests(project, clean.root, signal)
     }
-    const command = runner === 'pytest' ? runPytest : runTests
-    const result = await runIsolated(clean.root, command, signal)
+    const result = await runIsolated(clean.root, commands[runner], signal)
     const receipt = result.stdout.trim()
     const counts = /^CJK-OK (\d+) (\d+) (\d+) (\d+)$/.exec(receipt)
     if (result.exitCode !== 0 || !counts) {
@@ -201,38 +232,42 @@ export async function acceptUnittest(
   })
   try {
     const pytest = files.has(pytestPath)
-    const original = await selectRunner(
+    const original = await selectRunners(
       project.origin,
       project.files,
       pytest || project.files.has(pytestPath),
       deadline
     )
     const modified = changes(project.files, files).some((path) => path.startsWith('tests/'))
-    const current = modified ? await selectRunner(project.root, files, pytest, deadline) : original
-    if (!original && !current) {
+    const current = modified ? await selectRunners(project.root, files, pytest, deadline) : original
+    if (!original.length && !current.length) {
       return
     }
-    if (original === 'pytest' && !pytest) {
+    if (original.includes('pytest') && !pytest) {
       return reject('缺少原项目的 pytest 依赖，请在 .deps 中离线安装。')
     }
     if (
-      original &&
-      [...project.files.keys()].some((path) => suiteFile.test(path) && !files.has(path))
+      original.length &&
+      [...project.files.keys()].some(
+        (path) => (suiteFile.test(path) || testPackage.test(path)) && !files.has(path)
+      )
     ) {
       return reject('原有测试文件被删除，请恢复。')
     }
     const reports: string[] = []
-    for (const baseline of original && modified ? [true, false] : [false]) {
-      const runner = baseline ? original : current
-      if (!runner) {
+    for (const baseline of original.length && modified ? [true, false] : [false]) {
+      const runners = baseline ? original : current
+      if (!runners.length) {
         return reject('交付副本未发现可运行的测试。')
       }
       const label = baseline ? '原始测试' : '交付测试'
-      const result = await checkSuite(project, files, baseline, runner, deadline)
-      if (result.error) {
-        return reject(`${label}失败。\n${result.error}`)
+      for (const runner of runners) {
+        const result = await checkSuite(project, files, baseline, runner, deadline)
+        if (result.error) {
+          return reject(`${label}失败。\n${result.error}`)
+        }
+        reports.push(`${runner} ${label}${result.summary}`)
       }
-      reports.push(`${runner} ${label}${result.summary}`)
     }
     return { acceptance: `独立验收通过：${reports.join('；')}。` }
   } catch {
