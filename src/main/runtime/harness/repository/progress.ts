@@ -58,6 +58,15 @@ function testSummary({ name, input, output }: Command) {
   return undefined
 }
 
+export function hasFailedTest(input: string, output: string) {
+  return (
+    /\b(?:unittest|pytest)\b/.test(input) &&
+    /^(?:FAILED \(|FAIL: test_|ERROR: test_|FAILED tests?\/)|\b[1-9]\d* (?:failed|errors?)\b/m.test(
+      output
+    )
+  )
+}
+
 export function createProgress(root: string) {
   const writes = new Set<string>()
   let plan: string[] = []

@@ -87,12 +87,16 @@ export function createRepositoryJob(
         actions.resetReferences()
       }
       const summarizing = actions.verified
+      const reviewing = actions.reviewing
+      const definitions = reviewing
+        ? toolDefinitions.filter((t) => t.function.name === 'update_plan')
+        : toolDefinitions
       const response = new ToolStream()
       let answer: string | undefined
       let received = false
       await scheduler.stage([step], () => ({
         messages,
-        native: { definitions: toolDefinitions, response },
+        native: { definitions, response },
         async receive(text, result) {
           received = true
           if (result.finishReason !== 'tool_calls') {
@@ -124,6 +128,17 @@ export function createRepositoryJob(
             })
             step.tool = { action: 'invalid', title: '工具调用格式无效，已请求重试' }
             return '工具调用格式无效，已请求重试。'
+          }
+          if (reviewing) {
+            actions.reopen()
+            if (turn.tool_calls.some((c) => c.function.name !== 'update_plan')) {
+              messages.push({
+                role: 'user',
+                content:
+                  '复核阶段只接受计划。本批未执行，已恢复工具。请针对未完成的要求继续，之后重新验证。'
+              })
+              return '已恢复工具，等待新验证。'
+            }
           }
           malformed = 0
           messages.push(turn)

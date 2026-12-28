@@ -11,7 +11,7 @@ import { createActivity } from './activity'
 import { createFeedback, fitToolOutputs } from './feedback'
 import { replayRegressions } from './regression'
 import { probeBoundaries } from './probes'
-import { createProgress } from './progress'
+import { createProgress, hasFailedTest } from './progress'
 import { readReceipt, verifyProject } from './verification'
 
 export type RepositoryProject = Awaited<ReturnType<typeof prepareRepository>>
@@ -50,6 +50,11 @@ export function createRepositoryActions(project: RepositoryProject, signal: Abor
   const activity = createActivity(project, signal)
   const history = new Map<string, number>()
   const feedback = createFeedback()
+  let inspectionsAfterVerify = 0
+  function reopen() {
+    verified = undefined
+    inspectionsAfterVerify = 0
+  }
   let operations = 0
   let probed = false
   let replayed = false
@@ -105,6 +110,9 @@ export function createRepositoryActions(project: RepositoryProject, signal: Abor
       verified = result.verified
       tool.verified = true
     } else if (name === 'shell' && verified) {
+      if (hasFailedTest(command, [data.stdout, data.stderr].join('\n'))) {
+        reopen()
+      }
       tool.verified = Boolean(await ready())
     }
     const output = [
@@ -197,6 +205,7 @@ export function createRepositoryActions(project: RepositoryProject, signal: Abor
     publish: () => Promise<boolean>,
     remaining: number
   ) {
+    const before = verified
     const start = messages.length
     for (const call of calls) {
       signal.throwIfAborted()
@@ -215,8 +224,30 @@ export function createRepositoryActions(project: RepositoryProject, signal: Abor
     }
     tool.plan ??= progress.steps(!!verified)
     const budget = budgetHint(remaining, !!verified)
+    if (
+      before &&
+      verified &&
+      tool.commands?.every((c) => c.ok) &&
+      (verified === before || !changes(before, verified).length)
+    ) {
+      inspectionsAfterVerify++
+    } else {
+      inspectionsAfterVerify = 0
+    }
+    const review =
+      inspectionsAfterVerify >= 2
+        ? '连续复查后已验证文件没有变化。对照原始要求和检查结果，现在直接总结，说明尚存风险。若有具体未解决的要求，仅调用 update_plan 写明缺口和下一步，随后可继续修改并重新验证。'
+        : ''
+    if (review) {
+      tool.log = [tool.log, review].filter(Boolean).join('\n')
+    }
     const assessment = await activity.inspect(tool, !!verified)
-    const hint = [progress.guidance(!!verified), assessment, budget && `[请求预算] ${budget}`]
+    const hint = [
+      progress.guidance(!!verified),
+      assessment,
+      review,
+      budget && `[请求预算] ${budget}`
+    ]
       .filter(Boolean)
       .join('\n')
     const last = messages.at(-1)
@@ -235,6 +266,10 @@ export function createRepositoryActions(project: RepositoryProject, signal: Abor
       [progress.describe(!!verified), activity.describe()].filter(Boolean).join('\n'),
     get stalled() {
       return activity.stalled
+    },
+    reopen,
+    get reviewing() {
+      return inspectionsAfterVerify >= 2 && !!verified
     },
     materialize: feedback.materialize,
     resetReferences: () => {
