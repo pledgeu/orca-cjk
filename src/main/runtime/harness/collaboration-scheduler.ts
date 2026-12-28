@@ -163,7 +163,10 @@ export function createScheduler(
       }
       step.status = failure.code === 'timeout' || failure.code === 'network' ? 'unknown' : 'failed'
       step.error = failure.message
-      step.errorCode = failure.code
+      step.errorCode =
+        state.repository && failure.code === 'http' && [502, 503, 504].includes(failure.status ?? 0)
+          ? 'upstream_unavailable'
+          : failure.code
       step.requestId ??= failure.requestId
       keys.pause(step.keyId, failure)
     } finally {

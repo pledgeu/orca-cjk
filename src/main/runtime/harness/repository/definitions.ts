@@ -52,7 +52,7 @@ export const toolDefinitions = [
   ),
   definition(
     'verify',
-    'Test in a clean copy with .deps. Use python3 -m unittest, pytest or a .py/.sh check. Chain with && on one line. Returns changed paths.',
+    'Test in a clean copy with .deps. Use python3 -m unittest, pytest or a .py/.sh check. Only && on one line. No semicolons, exit-code echoes or multi-line shell. Returns changed paths.',
     { command: 'Test command with a meaningful exit status.' }
   )
 ]

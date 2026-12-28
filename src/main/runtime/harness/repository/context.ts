@@ -157,6 +157,10 @@ export function compactContext(
   if (!force && active <= activeWindow && (lastInput < 14_000 || active < 28_000)) {
     return unchanged
   }
+  // Leave room to act on recent large reads before another checkpoint evicts them.
+  if (!force && turns[0] > 2 && turns.length < 4 && active < 72_000 && lastInput < 24_000) {
+    return unchanged
+  }
   let cut = turns.at(-1)!
   for (let i = turns.length - 2; !force && i >= Math.max(1, turns.length - 6); i--) {
     if (JSON.stringify(messages.slice(turns[i])).length > retainedWindow) {

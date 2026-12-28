@@ -8,6 +8,7 @@ import { executeTool, safeOutput } from './tools'
 import type { ChatMessage } from '../gateway'
 import { budgetHint } from './prompt'
 import { createFeedback } from './feedback'
+import { replayRegressions } from './regression'
 import { probeBoundaries } from './probes'
 import { createProgress } from './progress'
 import { readReceipt, verifyProject } from './verification'
@@ -49,6 +50,7 @@ export function createRepositoryActions(project: RepositoryProject, signal: Abor
   const feedback = createFeedback()
   let operations = 0
   let probed = false
+  let replayed = false
 
   async function execute(call: ToolCall, tool: CjkWorkspaceTool) {
     const { name, arguments: raw } = call.function
@@ -82,6 +84,18 @@ export function createRepositoryActions(project: RepositoryProject, signal: Abor
         review = await probeBoundaries(project, result.verified, signal)
       }
       acceptance = [acceptance, scope, review].filter(Boolean).join('\n')
+    }
+    if (
+      !replayed &&
+      name === 'shell' &&
+      data.exitCode === 0 &&
+      !data.timedOut &&
+      !data.truncated &&
+      /\bunittest\s+discover\b/.test(command) &&
+      /^Ran [1-9]\d* tests? in [\d.]+s\s+^OK\b/m.test([data.stdout, data.stderr].join('\n'))
+    ) {
+      replayed = true
+      acceptance = await replayRegressions(project, signal)
     }
     const ok = data.exitCode === 0 && !data.timedOut && !warning
     if (result?.verified) {
@@ -153,7 +167,7 @@ export function createRepositoryActions(project: RepositoryProject, signal: Abor
           content
         )
       }
-      if (ok) {
+      if (ok && !acceptance) {
         const projected = feedback.project(JSON.stringify([name, input]), data, operations)
         if (projected) {
           return projected

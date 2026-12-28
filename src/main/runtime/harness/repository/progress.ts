@@ -20,6 +20,9 @@ function recovery(command: Command): string {
   if (/not found|No such file or directory/i.test(output)) {
     return '从项目根目录列出相关路径，核对文件名和可用命令，再改用现有文件或 Python 标准库。'
   }
+  if (name === 'verify' && output.includes('一行 &&')) {
+    return '验收命令格式不合规。勿用分号、换行、echo $? 或 ||。请仅用 verify 运行项目测试命令，其他样例可用 shell 单独检查。'
+  }
   if (/独立验收未通过/.test(output)) {
     return '核对原始测试与交付测试差异，先修复失败用例对应的实现，再执行完整验证。'
   }

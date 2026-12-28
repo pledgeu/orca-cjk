@@ -1,4 +1,5 @@
 import { rm } from 'node:fs/promises'
+import { setTimeout as delay } from 'node:timers/promises'
 import type { CjkConnection, CjkRequest, CjkRun, CjkWorkspaceTool } from '#shared/orca-cjk'
 import { planCollaboration } from '../collaboration-plan'
 import { draftMessages, memberInstructions } from '../collaboration-prompts'
@@ -70,6 +71,7 @@ export function createRepositoryJob(
     let malformed = 0
     let truncated = false
     let retriedEmpty = false
+    let recoveries = 0
     while (!scheduler.stopped && !scheduler.ledgerFailed) {
       const compacted = compactContext(
         messages,
@@ -86,10 +88,12 @@ export function createRepositoryJob(
       const summarizing = actions.verified
       const response = new ToolStream()
       let answer: string | undefined
+      let received = false
       await scheduler.stage([step], () => ({
         messages,
         native: { definitions: toolDefinitions, response },
         async receive(text, result) {
+          received = true
           if (result.finishReason !== 'tool_calls') {
             messages.push({ role: 'assistant', content: text })
             if (result.finishReason === 'stop' && actions.verified) {
@@ -154,23 +158,51 @@ export function createRepositoryJob(
       if (step.status !== 'completed') {
         if (
           summarizing &&
-          ['network', 'timeout', 'length', 'rate_limit', 'http', 'empty_response'].includes(
-            step.errorCode ?? ''
-          )
+          [
+            'network',
+            'timeout',
+            'length',
+            'rate_limit',
+            'http',
+            'empty_response',
+            'upstream_unavailable'
+          ].includes(step.errorCode ?? '')
         ) {
           return deliver(undefined, '验证后的总结请求未完成')
         }
         const empty = step.errorCode === 'empty_response' && !retriedEmpty
         const clipped = step.errorCode === 'length' && !truncated
-        if ((!empty && !clipped) || state.attempted >= config.maxCalls) {
+        const transient =
+          !received &&
+          step.sent &&
+          recoveries < 2 &&
+          ['network', 'timeout', 'upstream_unavailable'].includes(step.errorCode ?? '')
+        if ((!empty && !clipped && !transient) || state.attempted >= config.maxCalls) {
           return fail(step.errorCode ?? 'incomplete', step.error ?? '本次代码任务未完成。')
         }
-        messages.push({
-          role: 'user',
-          content: empty
-            ? '上一轮没有输出，也没有执行任何操作。继续当前任务，针对最近的失败实际修复，完成后验证。'
-            : '上次输出被截断，整批未执行。请把工作拆小，优先用 edit_file，只处理一个子目标后再继续。'
-        })
+        if (transient) {
+          recoveries++
+          step.tool = {
+            action: 'repository',
+            title: `网关中断，未执行本批操作。准备恢复（${recoveries}/2），之前的请求可能已计费。`
+          }
+          if (!(await scheduler.publish())) {
+            break
+          }
+          await delay(1000 * recoveries, undefined, { signal })
+          messages.push({
+            role: 'user',
+            content:
+              '网关中断，上一批操作未执行。之前已执行的改动仍在。延续当前计划，分段处理，每次只完成一个可验证的子目标。'
+          })
+        } else {
+          messages.push({
+            role: 'user',
+            content: empty
+              ? '上一轮没有输出，也没有执行任何操作。继续当前任务，针对最近的失败实际修复，完成后验证。'
+              : '上次输出被截断，整批未执行。请把工作拆小，优先用 edit_file，只处理一个子目标后再继续。'
+          })
+        }
         retriedEmpty ||= empty
         truncated = clipped
       } else {
