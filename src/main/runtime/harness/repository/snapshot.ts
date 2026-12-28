@@ -112,6 +112,26 @@ function hasSecret(data: Buffer) {
 }
 
 export async function snapshot(root: string, signal: AbortSignal, dest?: string, initial = false) {
+  return scan(root, signal, dest, initial, false)
+}
+
+export async function sampleWorkingFiles(root: string, signal: AbortSignal) {
+  const deadline = AbortSignal.any([signal, AbortSignal.timeout(1000)])
+  try {
+    return (await scan(root, deadline, undefined, false, true)).files
+  } catch {
+    signal.throwIfAborted()
+    return undefined
+  }
+}
+
+async function scan(
+  root: string,
+  signal: AbortSignal,
+  dest: string | undefined,
+  initial: boolean,
+  sample: boolean
+) {
   const files: Manifest = new Map()
   let count = 0
   let bytes = 0
@@ -127,7 +147,7 @@ export async function snapshot(root: string, signal: AbortSignal, dest?: string,
     }
     const children = await readdir(dir, { withFileTypes: true })
     count += children.length
-    if (count > 100_000) {
+    if (count > (sample ? 1000 : 100_000)) {
       throw new Error(tooLarge)
     }
     const paths: string[] = []
@@ -135,6 +155,7 @@ export async function snapshot(root: string, signal: AbortSignal, dest?: string,
       signal.throwIfAborted()
       const name = child.name
       if (
+        (sample && dir === root && name === '.deps') ||
         (exclude(name) && !(child.isFile() && installedModule(dir, name))) ||
         child.isSymbolicLink() ||
         !name.isWellFormed() ||
@@ -154,7 +175,7 @@ export async function snapshot(root: string, signal: AbortSignal, dest?: string,
       signal.throwIfAborted()
       const { buffer, mode } = await regularFile(path)
       bytes += buffer.length
-      if (bytes > 768 * 1024 * 1024) {
+      if (bytes > (sample ? 16 : 768) * 1024 * 1024) {
         throw new Error(tooLarge)
       }
       if (initial && hasSecret(buffer)) {

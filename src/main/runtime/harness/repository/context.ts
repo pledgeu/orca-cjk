@@ -145,7 +145,8 @@ export function compactContext(
   force = false,
   root?: string,
   lastInput = 0,
-  materialize?: (content: string) => string
+  materialize?: (content: string) => string,
+  stalled = false
 ) {
   const unchanged = { messages, removed: 0 }
   const before = JSON.stringify(messages).length
@@ -162,9 +163,13 @@ export function compactContext(
   if (!force && turns[0] > 2 && turns.length < 4 && active < 72_000 && lastInput < 24_000) {
     return unchanged
   }
+  // Give an investigation that has stalled a chance to use the last large read.
+  if (!force && stalled && active < 80_000 && lastInput < 26_000) {
+    return unchanged
+  }
   let cut = turns.at(-1)!
   for (let i = turns.length - 2; !force && i >= Math.max(1, turns.length - 6); i--) {
-    if (JSON.stringify(messages.slice(turns[i])).length > retainedWindow) {
+    if (JSON.stringify(messages.slice(turns[i])).length > (stalled ? 30_000 : retainedWindow)) {
       break
     }
     cut = turns[i]

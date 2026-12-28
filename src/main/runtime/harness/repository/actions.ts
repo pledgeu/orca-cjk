@@ -7,6 +7,7 @@ import type { ToolCall } from './stream'
 import { executeTool, safeOutput } from './tools'
 import type { ChatMessage } from '../gateway'
 import { budgetHint } from './prompt'
+import { createActivity } from './activity'
 import { createFeedback, fitToolOutputs } from './feedback'
 import { replayRegressions } from './regression'
 import { probeBoundaries } from './probes'
@@ -46,6 +47,7 @@ export function createRepositoryActions(project: RepositoryProject, signal: Abor
   const { root } = project
   let verified: RepositoryProject['files'] | undefined
   const progress = createProgress(root)
+  const activity = createActivity(project, signal)
   const history = new Map<string, number>()
   const feedback = createFeedback()
   let operations = 0
@@ -213,7 +215,8 @@ export function createRepositoryActions(project: RepositoryProject, signal: Abor
     }
     tool.plan ??= progress.steps(!!verified)
     const budget = budgetHint(remaining, !!verified)
-    const hint = [progress.guidance(!!verified), budget && `[请求预算] ${budget}`]
+    const assessment = await activity.inspect(tool, !!verified)
+    const hint = [progress.guidance(!!verified), assessment, budget && `[请求预算] ${budget}`]
       .filter(Boolean)
       .join('\n')
     const last = messages.at(-1)
@@ -228,7 +231,11 @@ export function createRepositoryActions(project: RepositoryProject, signal: Abor
     batch,
     execute,
     ready,
-    checkpoint: () => progress.describe(!!verified),
+    checkpoint: () =>
+      [progress.describe(!!verified), activity.describe()].filter(Boolean).join('\n'),
+    get stalled() {
+      return activity.stalled
+    },
     materialize: feedback.materialize,
     resetReferences: () => {
       history.clear()
