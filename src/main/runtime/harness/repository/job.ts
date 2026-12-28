@@ -69,6 +69,7 @@ export function createRepositoryJob(
     let premature = 0
     let malformed = 0
     let truncated = false
+    let retriedEmpty = false
     while (!scheduler.stopped && !scheduler.ledgerFailed) {
       const compacted = compactContext(
         messages,
@@ -153,19 +154,25 @@ export function createRepositoryJob(
       if (step.status !== 'completed') {
         if (
           summarizing &&
-          ['network', 'timeout', 'length', 'rate_limit', 'http'].includes(step.errorCode ?? '')
+          ['network', 'timeout', 'length', 'rate_limit', 'http', 'empty_response'].includes(
+            step.errorCode ?? ''
+          )
         ) {
           return deliver(undefined, '验证后的总结请求未完成')
         }
-        if (step.errorCode !== 'length' || truncated || state.attempted >= config.maxCalls) {
+        const empty = step.errorCode === 'empty_response' && !retriedEmpty
+        const clipped = step.errorCode === 'length' && !truncated
+        if ((!empty && !clipped) || state.attempted >= config.maxCalls) {
           return fail(step.errorCode ?? 'incomplete', step.error ?? '本次代码任务未完成。')
         }
         messages.push({
           role: 'user',
-          content:
-            '上次输出被截断，整批未执行。请把工作拆小，优先用 edit_file，只处理一个子目标后再继续。'
+          content: empty
+            ? '上一轮没有输出，也没有执行任何操作。继续当前任务，针对最近的失败实际修复，完成后验证。'
+            : '上次输出被截断，整批未执行。请把工作拆小，优先用 edit_file，只处理一个子目标后再继续。'
         })
-        truncated = true
+        retriedEmpty ||= empty
+        truncated = clipped
       } else {
         truncated = false
       }

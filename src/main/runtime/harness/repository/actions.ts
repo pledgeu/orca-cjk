@@ -117,7 +117,7 @@ export function createRepositoryActions(project: RepositoryProject, signal: Abor
     const digest = createHash('sha256')
       .update(JSON.stringify([name, args, stable]))
       .digest('hex')
-    const strategy = progress.record(receipt, digest, !!verified)
+    const strategy = progress.record(receipt, digest, !!verified, output)
     if (strategy) {
       receipt.output += `\n[调整建议] ${strategy}`
       return JSON.stringify({

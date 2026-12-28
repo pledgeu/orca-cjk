@@ -241,6 +241,13 @@ function finishResponse(
   if (native && hasTools && receipt.finishReason !== 'length') {
     return { ...receipt, errorCode: 'tool_call', error: '工具调用未正常结束，未执行。' }
   }
+  if (native && receipt.finishReason === 'stop' && !content.trim()) {
+    return {
+      ...receipt,
+      errorCode: 'empty_response',
+      error: '模型正常结束但没有返回文本或工具调用。'
+    }
+  }
   return finishText(receipt, content, key, !native && hasTools)
 }
 

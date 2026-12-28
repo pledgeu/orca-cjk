@@ -60,11 +60,14 @@ export function createProgress(root: string) {
   let plan: string[] = []
   let stage = '了解需求和相关代码，确认复现步骤'
   let failing = 0
+  let failureDetail = ''
+  let sinceFailure = 0
   let passing = 0
   let sinceChange = 0
   function evidence() {
     return [
       failing && `曾观察到失败报告（${failing} 项测试）`,
+      failureDetail && `上次失败节选（仅供定位，可能已过期） ${failureDetail}`,
       passing && `Shell 最近报告通过（${passing} 项测试，仍需 verify）`
     ]
       .filter(Boolean)
@@ -72,6 +75,30 @@ export function createProgress(root: string) {
   }
   function track(command: Command, verified: boolean) {
     const report = testSummary(command)
+    if (report?.passed && command.ok) {
+      failureDetail = ''
+      sinceFailure = 0
+    } else if (
+      report?.passed === false ||
+      ((command.name === 'shell' || command.name === 'verify') &&
+        /^(?:FAIL|ERROR): test_|^FAILED (?:tests?\/|\()/m.test(command.output))
+    ) {
+      const lines = command.output.split('\n')
+      const cause = lines.find((line) =>
+        /^(?:[\w.]+(?:Error|Exception):|E +(?:assert|\w+Error))/.test(line)
+      )
+      const cases = lines
+        .filter((line) => /^(?:(?:FAIL|ERROR): |FAILED |ERROR tests?\/)/.test(line))
+        .slice(0, 3)
+      const detail = [cause, ...cases]
+        .filter(Boolean)
+        .map((line) => line?.slice(0, 140))
+        .join(' / ')
+      failureDetail = detail || '测试报告失败，请缩小范围后查看断言'
+      sinceFailure = 0
+    } else if (failureDetail) {
+      sinceFailure++
+    }
     if (
       verified ||
       command.name === 'verify' ||
@@ -129,9 +156,9 @@ export function createProgress(root: string) {
     return JSON.stringify({ plan, note: output })
   }
 
-  function record(command: Command, digest: string, verified: boolean) {
+  function record(command: Command, digest: string, verified: boolean, fullOutput?: string) {
     const { name, input, ok } = command
-    const report = track(command, verified)
+    const report = track(fullOutput ? { ...command, output: fullOutput } : command, verified)
     if (ok && (name === 'read_file' || name === 'shell')) {
       inspections++
       duplicates = reads.has(digest) ? duplicates + 1 : 0
@@ -185,6 +212,9 @@ export function createProgress(root: string) {
     guidance(verified: boolean) {
       if (verified) {
         return ''
+      }
+      if (failureDetail && (sinceFailure === 0 || (sinceFailure >= 3 && inspections >= 3))) {
+        return `[执行提示] ${failureDetail}。用例失败可被管道掩盖。若在复现旧缺陷，现在修改实现；否则聚焦首个失败用例，对照约束修复后同批复测。无需重新遍历仓库。`
       }
       if (duplicates >= 2) {
         return '[执行提示] 多次得到相同结果。明确未解决的约束，改用最小反例或直接修复，不要重复检查。'
