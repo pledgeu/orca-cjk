@@ -110,7 +110,10 @@ export function fitToolOutputs(messages: ChatMessage[], restore?: (text: string)
     const fields = ['stdout', 'stderr'].filter((k) => typeof data[k] === 'string' && data[k])
     const limit = Math.floor((quota - 300) / Math.max(1, fields.length))
     for (const field of fields) {
-      const value = data[field] as string
+      const value = data[field]
+      if (typeof value !== 'string') {
+        continue
+      }
       const size = JSON.stringify(JSON.stringify(value)).length
       if (size > limit) {
         let width = Math.floor((value.length * limit) / size / 2)
