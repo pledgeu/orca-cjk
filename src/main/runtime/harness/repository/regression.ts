@@ -54,7 +54,8 @@ const maxBytes = 16 * 1024 * 1024
 
 export async function replayRegressions(
   project: RepositoryProject,
-  signal: AbortSignal
+  signal: AbortSignal,
+  onAttempt: () => void
 ): Promise<string | undefined> {
   if (project.files.size > 600) {
     return
@@ -73,6 +74,7 @@ export async function replayRegressions(
     if (!tests.length || tests.length > 32) {
       return
     }
+    onAttempt()
     let bytes = 0
     for (const name of project.files.keys()) {
       deadline.throwIfAborted()

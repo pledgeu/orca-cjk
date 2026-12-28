@@ -1,3 +1,4 @@
+import type { ChatMessage } from '../gateway'
 import type { readReceipt } from './verification'
 
 type Receipt = ReturnType<typeof readReceipt>
@@ -79,9 +80,51 @@ export function createFeedback() {
     project,
     retain,
     materialize,
+    forgetSources: () => sources.clear(),
     reset() {
       sources.clear()
       original.clear()
     }
   }
+}
+
+// Large batches must fit even before the first history checkpoint.
+export function fitToolOutputs(messages: ChatMessage[], restore?: (text: string) => string) {
+  const replies = messages.filter((m) => m.role === 'tool')
+  const target = 64_000
+  if (JSON.stringify(replies).length <= target) {
+    return messages
+  }
+  const quota = Math.max(1600, Math.floor(target / replies.length))
+  return messages.map((m): ChatMessage => {
+    if (m.role !== 'tool') {
+      return m
+    }
+    const text = restore ? restore(m.content) : m.content
+    const [key] = text.split('\n', 1)
+    if (JSON.stringify(key).length <= quota) {
+      return { ...m, content: text }
+    }
+    // Tool receipts are generated locally as a JSON object plus optional guidance.
+    const data: Receipt = JSON.parse(key)
+    const fields = ['stdout', 'stderr'].filter((k) => typeof data[k] === 'string' && data[k])
+    const limit = Math.floor((quota - 300) / Math.max(1, fields.length))
+    for (const field of fields) {
+      const value = data[field] as string
+      const size = JSON.stringify(JSON.stringify(value)).length
+      if (size > limit) {
+        let width = Math.floor((value.length * limit) / size / 2)
+        while (
+          width > 1 &&
+          JSON.stringify(JSON.stringify(value.slice(0, width) + value.slice(-width))).length > limit
+        ) {
+          width = Math.floor(width * 0.8)
+        }
+        data[field] =
+          `${value.slice(0, width)}\n[… 批量摘录省略 ${value.length - width * 2} 字符，请用 sed 按范围读取 …]\n${value.slice(-width)}`.toWellFormed()
+        data.truncated = true
+      }
+    }
+    return { ...m, content: JSON.stringify(data) + text.slice(key.length) }
+  })
 }

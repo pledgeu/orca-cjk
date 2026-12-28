@@ -1,5 +1,6 @@
 import { isPlainRecord } from '#shared/validation/plain-record'
 import type { ChatMessage } from '../gateway'
+import { fitToolOutputs } from './feedback'
 import type { ToolCall } from './stream'
 import { safeOutput } from './tools'
 
@@ -180,7 +181,11 @@ export function compactContext(
     ? messages.map((m) => (m.role === 'tool' ? { ...m, content: materialize(m.content) } : m))
     : messages
   const content = summarize(full.slice(turns[0], cut), previous, progress, root)
-  const next: ChatMessage[] = [...prefix, { role: 'user', content }, ...full.slice(cut)]
+  const next: ChatMessage[] = [
+    ...prefix,
+    { role: 'user', content },
+    ...fitToolOutputs(full.slice(cut))
+  ]
   const removed = before - JSON.stringify(next).length
   // Do not invalidate a hot prefix just to save a small part of a recent large turn.
   return removed > (force ? 0 : Math.max(8000, active * 0.25))

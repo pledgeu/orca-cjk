@@ -7,7 +7,7 @@ import type { ToolCall } from './stream'
 import { executeTool, safeOutput } from './tools'
 import type { ChatMessage } from '../gateway'
 import { budgetHint } from './prompt'
-import { createFeedback } from './feedback'
+import { createFeedback, fitToolOutputs } from './feedback'
 import { replayRegressions } from './regression'
 import { probeBoundaries } from './probes'
 import { createProgress } from './progress'
@@ -94,8 +94,9 @@ export function createRepositoryActions(project: RepositoryProject, signal: Abor
       /\bunittest\s+discover\b/.test(command) &&
       /^Ran [1-9]\d* tests? in [\d.]+s\s+^OK\b/m.test([data.stdout, data.stderr].join('\n'))
     ) {
-      replayed = true
-      acceptance = await replayRegressions(project, signal)
+      acceptance = await replayRegressions(project, signal, () => {
+        replayed = true
+      })
     }
     const ok = data.exitCode === 0 && !data.timedOut && !warning
     if (result?.verified) {
@@ -194,6 +195,7 @@ export function createRepositoryActions(project: RepositoryProject, signal: Abor
     publish: () => Promise<boolean>,
     remaining: number
   ) {
+    const start = messages.length
     for (const call of calls) {
       signal.throwIfAborted()
       if (progress.blocked || !(await publish())) {
@@ -201,6 +203,13 @@ export function createRepositoryActions(project: RepositoryProject, signal: Abor
       }
       const content = await execute(call, tool)
       messages.push({ role: 'tool', tool_call_id: call.id, content })
+    }
+    const replies = messages.slice(start)
+    const view = fitToolOutputs(replies, feedback.materialize)
+    if (view !== replies) {
+      history.clear()
+      feedback.forgetSources()
+      messages.splice(start, replies.length, ...view)
     }
     tool.plan ??= progress.steps(!!verified)
     const budget = budgetHint(remaining, !!verified)

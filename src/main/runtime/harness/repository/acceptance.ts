@@ -12,7 +12,7 @@ const suiteFile = /^tests\/(?:[^/]+\/)*(?:test_[^/]+|[^/]+_test)\.py$/
 const testPackage = /^tests\/(?:[^/]+\/)*__init__\.py$/
 const pytestPath = '.deps/pytest/__init__.py'
 const pytestTest =
-  /^[ \t]*(?:from\s+pytest\b|import\s+(?:[\w.]+\s*,\s*)*pytest\b)|^(?:async\s+)?def\s+test_\w+\b|^class\s+Test\w*\s*:/m
+  /^[ \t]*(?:from\s+pytest\b|import\s+(?:[\w.]+\s*,\s*)*pytest\b)|^(?:async\s+)?def\s+test_\w+\b|^class\s+Test\w*\s*[:(]/m
 const importsUnittest =
   /^[ \t]*(?:from\s+unittest(?:\.(?:case|async_case|suite))?\s+import\b|import\s+(?:[\w.]+\s*,\s*)*unittest\b(?!\.mock\b))/m
 
@@ -111,7 +111,10 @@ class Count:
             self.passed.add(node)
 
 counts = Count()
-code = pytest.main(["tests", "-q", "-p", "no:cacheprovider", "-o", "addopts=",
+names = [name for _, _, files in os.walk("tests") for name in files
+         if name.endswith(".py") and (name.startswith("test_") or name.endswith("_test.py"))]
+mode = ["--import-mode=importlib"] if len(set(names)) < len(names) else []
+code = pytest.main([*mode, "tests", "-q", "-p", "no:cacheprovider", "-o", "addopts=",
                     "-o", "python_files=test_*.py *_test.py"], plugins=[counts])
 if code or counts.failed:
     if counts.failed:
