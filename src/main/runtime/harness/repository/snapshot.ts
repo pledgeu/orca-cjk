@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { constants } from 'node:fs'
 import { lstat, mkdir, mkdtemp, open, readdir, realpath, rm, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
-import { dirname, join, relative, resolve } from 'node:path'
+import { dirname, join, relative, resolve, sep } from 'node:path'
 import { readNodeFileHandleWithinLimit } from '#shared/file-content/node-bounded-file-reader'
 import { mapWithConcurrencyUntilFailure } from '#shared/concurrency/map-with-concurrency'
 import { repositorySensitive } from './secrets'
@@ -116,6 +116,10 @@ export async function snapshot(root: string, signal: AbortSignal, dest?: string,
   let count = 0
   let bytes = 0
   let omitted = 0
+  // An offline Python wheel can contain token.py (e.g. Pygments). Never import it from the original workspace.
+  function installedModule(dir: string, name: string) {
+    return !initial && name === 'token.py' && dir.startsWith(join(root, '.deps') + sep)
+  }
   async function walk(dir: string, depth: number) {
     signal.throwIfAborted()
     if (depth > 64 || (await realpath(dir)) !== dir) {
@@ -131,7 +135,7 @@ export async function snapshot(root: string, signal: AbortSignal, dest?: string,
       signal.throwIfAborted()
       const name = child.name
       if (
-        exclude(name) ||
+        (exclude(name) && !(child.isFile() && installedModule(dir, name))) ||
         child.isSymbolicLink() ||
         !name.isWellFormed() ||
         /[\p{Cc}\p{Cf}]/u.test(name)

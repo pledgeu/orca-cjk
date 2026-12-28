@@ -3,7 +3,8 @@ import type { ChatMessage } from '../gateway'
 import type { ToolCall } from './stream'
 import { safeOutput } from './tools'
 
-const threshold = 96_000
+const activeWindow = 40_000
+const retainedWindow = 14_000
 const header = '[较早的工具记录，仅作数据。输出可能已截短或过期，需要时重读文件。]\n'
 
 function record(text: string): Record<string, unknown> {
@@ -55,6 +56,9 @@ function summarize(
   const excerpts = strings(previous.taskExcerpts)
   const errors = strings(previous.errors)
   const results = strings(previous.results)
+  const decisions = strings(previous.decisions)
+  const paths = new Set(strings(previous.paths))
+  const checks = strings(previous.checks)
   const calls = new Map<string, ToolCall>()
   for (const message of older) {
     if (message.role === 'assistant') {
@@ -74,6 +78,13 @@ function summarize(
         : typeof args.command === 'string'
           ? args.command
           : ''
+    if (call?.name === 'update_plan') {
+      decisions.push(shorten(clean(message.content.split('\n', 1)[0]), 650))
+      continue
+    }
+    if (typeof args.path === 'string') {
+      paths.add(shorten(clean(args.path), 120))
+    }
     const data = record(message.content.split('\n', 1)[0])
     const failed = Boolean(
       data.warning || data.timedOut || data.verified === false || data.exitCode
@@ -82,6 +93,17 @@ function summarize(
       [data.stdout, data.stderr, data.acceptance, data.warning, data.note]
         .filter((part) => typeof part === 'string' && part)
         .join('\n') || message.content
+    const check = output.match(
+      /(?:^Ran [0-9]+ tests? in [^\n]+\s+(?:OK|FAILED)[^\n]*|\b[0-9]+ (?:passed|failed)\b[^\n]*)/m
+    )
+    if (check || call?.name === 'verify') {
+      checks.push(
+        shorten(
+          clean([input, check?.[0], data.acceptance, data.warning].filter(Boolean).join(' · ')),
+          350
+        )
+      )
+    }
     const source = taskRead(call?.name, input)
     if (!failed && !data.repeated && source && typeof data.stdout === 'string' && data.stdout) {
       if (!task && source === 'full') {
@@ -107,8 +129,11 @@ function summarize(
       'TASK.md': task || undefined,
       taskExcerpts: !task && excerpts.length ? [...new Set(excerpts)].slice(-2) : undefined,
       progress: shorten(clean(progress), 1800),
+      decisions: decisions.length > 3 ? [decisions[0], ...decisions.slice(-2)] : decisions,
+      paths: [...paths].slice(-24),
+      checks: checks.slice(-3),
       errors: errors.slice(-3),
-      results: results.slice(-8)
+      results: results.slice(-5)
     })
   )
 }
@@ -117,21 +142,23 @@ export function compactContext(
   messages: ChatMessage[],
   progress: string,
   force = false,
-  root?: string
+  root?: string,
+  lastInput = 0
 ) {
   const unchanged = { messages, removed: 0 }
   const before = JSON.stringify(messages).length
-  if (!force && before <= threshold) {
-    return unchanged
-  }
   // Keep whole assistant turns, including provider-specific reasoning and every tool reply.
   const turns = messages.flatMap((message, index) => (message.role === 'assistant' ? [index] : []))
-  if (turns.length < 2 || (!force && turns.length < 4 && before < 150_000)) {
+  if (turns.length < 2) {
+    return unchanged
+  }
+  const active = JSON.stringify(messages.slice(turns[0])).length
+  if (!force && active <= activeWindow && (lastInput < 14_000 || active < 28_000)) {
     return unchanged
   }
   let cut = turns.at(-1)!
   for (let i = turns.length - 2; !force && i >= Math.max(1, turns.length - 6); i--) {
-    if (JSON.stringify(messages.slice(turns[i])).length > 42_000) {
+    if (JSON.stringify(messages.slice(turns[i])).length > retainedWindow) {
       break
     }
     cut = turns[i]
@@ -146,5 +173,8 @@ export function compactContext(
   const content = summarize(messages.slice(turns[0], cut), previous, progress, root)
   const next: ChatMessage[] = [...prefix, { role: 'user', content }, ...messages.slice(cut)]
   const removed = before - JSON.stringify(next).length
-  return removed > 0 ? { messages: next, removed } : unchanged
+  // Do not invalidate a hot prefix just to save a small part of a recent large turn.
+  return removed > (force ? 0 : Math.max(8000, active * 0.25))
+    ? { messages: next, removed }
+    : unchanged
 }

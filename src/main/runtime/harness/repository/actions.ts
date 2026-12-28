@@ -7,6 +7,8 @@ import type { ToolCall } from './stream'
 import { executeTool, safeOutput } from './tools'
 import type { ChatMessage } from '../gateway'
 import { budgetHint } from './prompt'
+import { createFeedback } from './feedback'
+import { probeBoundaries } from './probes'
 import { createProgress } from './progress'
 import { readReceipt, verifyProject } from './verification'
 
@@ -44,7 +46,9 @@ export function createRepositoryActions(project: RepositoryProject, signal: Abor
   let verified: RepositoryProject['files'] | undefined
   const progress = createProgress(root)
   const history = new Map<string, number>()
+  const feedback = createFeedback()
   let operations = 0
+  let probed = false
 
   async function execute(call: ToolCall, tool: CjkWorkspaceTool) {
     const { name, arguments: raw } = call.function
@@ -63,7 +67,22 @@ export function createRepositoryActions(project: RepositoryProject, signal: Abor
     const result = check ? await verifyProject(project, command, signal) : undefined
     const data = result?.data ?? readReceipt(await executeTool(root, name, args, signal))
     const warning = result?.warning
-    const acceptance = result?.acceptance
+    let acceptance = result?.acceptance
+    let review: string | undefined
+    if (result?.verified) {
+      const paths = changes(project.files, result.verified).filter(
+        (path) => !path.startsWith('.deps/')
+      )
+      const scope = safeOutput(
+        `改动 ${paths.length} 项，前 20 项 ${paths.slice(0, 20).join(', ').slice(0, 800)}`,
+        root
+      )
+      if (!probed && acceptance?.includes('unittest 交付测试')) {
+        probed = true
+        review = await probeBoundaries(project, result.verified, signal)
+      }
+      acceptance = [acceptance, scope, review].filter(Boolean).join('\n')
+    }
     const ok = data.exitCode === 0 && !data.timedOut && !warning
     if (result?.verified) {
       verified = result.verified
@@ -114,7 +133,9 @@ export function createRepositoryActions(project: RepositoryProject, signal: Abor
         ...data,
         acceptance,
         verified: true,
-        note: '已通过验证。请直接总结改动和实际结果，系统将在文件核对一致后另存。'
+        note: review?.includes('未触发断言')
+          ? '当前版本已通过，检查抽查结果。如有实质测试缺口，补测并重新 verify，否则总结并说明局限。'
+          : '验证通过。直接总结改动和实际结果。'
       })
     }
     if (name === 'read_file' || name === 'shell') {
@@ -127,6 +148,12 @@ export function createRepositoryActions(project: RepositoryProject, signal: Abor
           repeated: true,
           note: `已重新执行。可见输出与第 ${seen} 次工具调用完全相同，请利用前文结果，按需缩小检查范围。`
         })
+      }
+      if (ok) {
+        const projected = feedback.project(JSON.stringify([name, input]), data, operations)
+        if (projected) {
+          return projected
+        }
       }
       history.set(digest, operations)
     }
@@ -175,7 +202,10 @@ export function createRepositoryActions(project: RepositoryProject, signal: Abor
     execute,
     ready,
     checkpoint: () => progress.describe(!!verified),
-    resetReferences: () => history.clear(),
+    resetReferences: () => {
+      history.clear()
+      feedback.reset()
+    },
     get verified() {
       return verified !== undefined
     },

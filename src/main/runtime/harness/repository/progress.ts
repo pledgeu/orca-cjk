@@ -109,6 +109,10 @@ export function createProgress(root: string) {
   let repetitions = 0
   let plansOnly = 0
   const reads = new Set<string>()
+  let inspections = 0
+  let edits = 0
+  let duplicates = 0
+  let noted = 0
 
   function setPlan(id: string, args: Record<string, unknown>, tool: CjkWorkspaceTool) {
     const text = (key: string) =>
@@ -128,6 +132,18 @@ export function createProgress(root: string) {
   function record(command: Command, digest: string, verified: boolean) {
     const { name, input, ok } = command
     const report = track(command, verified)
+    if (ok && (name === 'read_file' || name === 'shell')) {
+      inspections++
+      duplicates = reads.has(digest) ? duplicates + 1 : 0
+    } else if (ok && (name === 'write_file' || name === 'edit_file')) {
+      edits++
+      inspections = 0
+      duplicates = 0
+      reads.clear()
+    }
+    if (ok && name === 'shell') {
+      reads.add(digest)
+    }
     if (ok && name === 'read_file' && !verified) {
       if (!reads.has(digest)) {
         reads.add(digest)
@@ -167,10 +183,23 @@ export function createProgress(root: string) {
     setPlan,
     record,
     guidance(verified: boolean) {
-      if (verified || !passing || (sinceChange > 0 && sinceChange % 2 !== 0)) {
+      if (verified) {
         return ''
       }
-      return `[执行提示] ${evidence()}。${next(false)}`
+      if (duplicates >= 2) {
+        return '[执行提示] 多次得到相同结果。明确未解决的约束，改用最小反例或直接修复，不要重复检查。'
+      }
+      if (passing && sinceChange % 2 === 0) {
+        return `[执行提示] ${evidence()}。${next(false)}`
+      }
+      if (!edits && inspections >= 4 && !noted) {
+        noted++
+        return '[执行提示] 若契约和入口已清楚，现在即可写能区分正确与错误实现的用例并同批运行。仍有依赖时只查缺项。'
+      }
+      if (edits && inspections === 0 && edits % 3 === 0 && !obstacle) {
+        return '[执行提示] 可一次调用多个工具完成关联文件。对照未覆盖的要求检查反例，最后同批 verify，系统会列出改动。'
+      }
+      return ''
     },
     steps(verified: boolean) {
       return [evidence(), next(verified)].filter(Boolean)

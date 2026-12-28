@@ -6,7 +6,12 @@ import { safeOutput } from './tools'
 
 type Project = Awaited<ReturnType<typeof prepareRepository>>
 type Manifest = Project['files']
-const suiteFile = /^tests\/test_[^/]+\.py$/
+type Runner = 'unittest' | 'pytest'
+
+const suiteFile = /^tests\/(?:[^/]+\/)*(?:test_[^/]+|[^/]+_test)\.py$/
+const pytestPath = '.deps/pytest/__init__.py'
+const pytestTest =
+  /^[ \t]*(?:from\s+pytest\b|import\s+(?:[\w.]+\s*,\s*)*pytest\b)|^(?:async\s+)?def\s+test_\w+\b|^class\s+Test\w*\s*:/m
 const importsUnittest =
   /^[ \t]*(?:from\s+unittest(?:\.(?:case|async_case|suite))?\s+import\b|import\s+(?:[\w.]+\s*,\s*)*unittest\b(?!\.mock\b))/m
 
@@ -22,11 +27,14 @@ function usesUnittest(source: string) {
 }
 
 // Keep the receipt on a non-inherited descriptor, separate from project and subprocess output.
-const runTests = `python3 -I -B -S -c '
+const start = `python3 -I -B -S -c '
 import os, sys, unittest
 receipt = os.fdopen(os.dup(1), "w")
 os.dup2(2, 1)
+sys.path.extend(map(os.path.abspath, (".", "src", ".deps", "tests")))
+`
 
+const runTests = `${start}
 class Result(unittest.TestResult):
     passed = subpassed = 0
     error = "Error"
@@ -41,11 +49,21 @@ class Result(unittest.TestResult):
             self.subpassed += 1
         super().addSubTest(test, subtest, err)
 
-sys.path.extend(map(os.path.abspath, (".", "src", ".deps", "tests")))
-top = "." if os.path.isfile("tests/__init__.py") else None
-suite = unittest.TestLoader().discover("tests", "test_*.py", top_level_dir=top)
 result = Result()
-suite.run(result)
+# Python 3.12 discovery descends into packages only. Start a new root for each namespace.
+for root, _, names in os.walk("tests"):
+    if root != "tests" and "__init__.py" in names:
+        continue
+    top = "." if root == "tests" and "__init__.py" in names else None
+    modules = set(sys.modules)
+    previous = sys.path[:]
+    suite = unittest.TestLoader().discover(root, "test_*.py", top_level_dir=top)
+    suite.run(result)
+    sys.path[:] = previous
+    for name in set(sys.modules) - modules:
+        path = getattr(sys.modules[name], "__file__", None)
+        if isinstance(path, str) and os.path.abspath(path).startswith(os.path.abspath(root) + os.sep):
+            sys.modules.pop(name)
 if not result.wasSuccessful():
     failures = result.errors or result.failures
     if failures:
@@ -56,17 +74,64 @@ if not result.wasSuccessful():
 print("CJK-OK", result.testsRun, result.passed, result.subpassed, len(result.skipped), file=receipt, flush=True)
 '`
 
-async function hasUnittest(root: string, files: Manifest, signal: AbortSignal) {
+const runPytest = `${start}
+try:
+    import pytest
+except ImportError as exc:
+    print("CJK-FAIL", type(exc).__name__, exc.name or "pytest", file=receipt, flush=True)
+    sys.exit(1)
+
+class Count:
+    def __init__(self):
+        self.ran, self.passed, self.skipped = set(), set(), set()
+        self.failed = None
+
+    def pytest_runtest_logreport(self, report):
+        node = report.nodeid
+        self.ran.add(node)
+        if report.failed and not self.failed:
+            self.failed = node
+        if report.skipped:
+            self.skipped.add(node)
+        if report.when == "call" and report.passed and not hasattr(report, "wasxfail"):
+            self.passed.add(node)
+
+counts = Count()
+code = pytest.main(["tests", "-q", "-p", "no:cacheprovider", "-o", "addopts=",
+                    "-o", "python_files=test_*.py *_test.py"], plugins=[counts])
+if code or counts.failed:
+    if counts.failed:
+        print("CJK-FAIL pytest", counts.failed.split("[")[0].replace("/", ".").replace("::", "."), file=receipt, flush=True)
+    sys.exit(1)
+print("CJK-OK", len(counts.ran), len(counts.passed - counts.skipped), 0, len(counts.skipped), file=receipt, flush=True)
+'`
+
+async function selectRunner(
+  root: string,
+  files: Manifest,
+  pytest: boolean,
+  signal: AbortSignal
+): Promise<Runner | undefined> {
+  let unit = false
   for (const path of files.keys()) {
-    if (suiteFile.test(path)) {
-      signal.throwIfAborted()
-      const { buffer } = await readSnapshotFile(root, files, path)
-      if (usesUnittest(buffer.toString('utf8'))) {
-        return true
+    if (!suiteFile.test(path)) {
+      continue
+    }
+    signal.throwIfAborted()
+    const { buffer } = await readSnapshotFile(root, files, path)
+    const source = buffer.toString('utf8')
+    const standard = /\/test_[^/]+\.py$/.test(path)
+    if (pytest && (pytestTest.test(source) || (!standard && usesUnittest(source)))) {
+      return 'pytest'
+    }
+    if (standard && usesUnittest(source)) {
+      unit = true
+      if (!pytest) {
+        break
       }
     }
   }
-  return false
+  return unit ? 'unittest' : undefined
 }
 
 async function restoreTests(project: Project, root: string, signal: AbortSignal) {
@@ -86,6 +151,7 @@ async function checkSuite(
   project: Project,
   files: Manifest,
   original: boolean,
+  runner: Runner,
   signal: AbortSignal
 ) {
   const clean = await prepareRepository(project.root, signal, false)
@@ -96,7 +162,8 @@ async function checkSuite(
     if (original) {
       await restoreTests(project, clean.root, signal)
     }
-    const result = await runIsolated(clean.root, runTests, signal)
+    const command = runner === 'pytest' ? runPytest : runTests
+    const result = await runIsolated(clean.root, command, signal)
     const receipt = result.stdout.trim()
     const counts = /^CJK-OK (\d+) (\d+) (\d+) (\d+)$/.exec(receipt)
     if (result.exitCode !== 0 || !counts) {
@@ -130,12 +197,23 @@ export async function acceptUnittest(
   const deadline = AbortSignal.any([signal, AbortSignal.timeout(30_000)])
   const reject = (acceptance: string) => ({
     acceptance: `独立验收未通过：${acceptance}`,
-    warning: '请检查 tests 下的 unittest 用例和实现，修复后重新验证。'
+    warning: '请检查 tests 下的测试用例、依赖和实现，修复后重新验证。'
   })
   try {
-    const original = await hasUnittest(project.origin, project.files, deadline)
-    if (!original && !(await hasUnittest(project.root, files, deadline))) {
+    const pytest = files.has(pytestPath)
+    const original = await selectRunner(
+      project.origin,
+      project.files,
+      pytest || project.files.has(pytestPath),
+      deadline
+    )
+    const modified = changes(project.files, files).some((path) => path.startsWith('tests/'))
+    const current = modified ? await selectRunner(project.root, files, pytest, deadline) : original
+    if (!original && !current) {
       return
+    }
+    if (original === 'pytest' && !pytest) {
+      return reject('缺少原项目的 pytest 依赖，请在 .deps 中离线安装。')
     }
     if (
       original &&
@@ -143,18 +221,20 @@ export async function acceptUnittest(
     ) {
       return reject('原有测试文件被删除，请恢复。')
     }
-    const replay =
-      original && changes(project.files, files).some((path) => path.startsWith('tests/'))
     const reports: string[] = []
-    for (const baseline of replay ? [true, false] : [false]) {
+    for (const baseline of original && modified ? [true, false] : [false]) {
+      const runner = baseline ? original : current
+      if (!runner) {
+        return reject('交付副本未发现可运行的测试。')
+      }
       const label = baseline ? '原始测试' : '交付测试'
-      const result = await checkSuite(project, files, baseline, deadline)
+      const result = await checkSuite(project, files, baseline, runner, deadline)
       if (result.error) {
         return reject(`${label}失败。\n${result.error}`)
       }
-      reports.push(`${label}${result.summary}`)
+      reports.push(`${runner} ${label}${result.summary}`)
     }
-    return { acceptance: `独立验收通过：unittest ${reports.join('；')}。` }
+    return { acceptance: `独立验收通过：${reports.join('；')}。` }
   } catch {
     signal.throwIfAborted()
     return reject(deadline.aborted ? '超过 30 秒。' : '无法核对测试快照或运行沙箱。')

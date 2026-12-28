@@ -23,12 +23,12 @@ const path = 'Relative file name under the project root.'
 export const toolDefinitions = [
   definition(
     'shell',
-    'Run a noninteractive /bin/sh command from the project root. Supports Python 3.12, git, shell and offline pip. Use python3 -m pip install --no-index --no-deps --target .deps vendor/*.whl. PYTHONPATH includes .deps. No network; each command has a 30-second limit and output is clipped. Writes are limited to the project directory and $TMPDIR (.cjk-runtime); /tmp is not writable. State persists on disk, not between shells.',
+    'Run /bin/sh in project root. Use sed for ranges. For bundled wheels: python3 -m pip install --no-index --no-deps --target .deps vendor/*.whl. PYTHONPATH includes .deps. No persistent shell state.',
     { command: 'Shell command. Use && between dependent operations.' }
   ),
   definition(
     'read_file',
-    'Read a UTF-8 project file. Output is clipped at 24,000 characters. Use shell and sed for specific ranges. Identical long outputs may be referenced by operation number.',
+    'Read UTF-8, clipped at 24k chars. Batch related files. Repeated results may refer to earlier calls.',
     { path }
   ),
   definition(
@@ -45,14 +45,14 @@ export const toolDefinitions = [
     'update_plan',
     'Record or revise a short task-specific plan. Use alongside other tools, including when changing strategy. This never verifies code.',
     {
-      completed: 'Subtasks already done, or an empty string.',
+      completed: 'Completed work and decisions to retain.',
       current: 'One concrete next action.',
-      next: 'Remaining checks or goals, or an empty string.'
+      next: 'Remaining constraints and unchecked edge cases.'
     }
   ),
   definition(
     'verify',
-    'Run real tests in a fresh copy after the last edit. Use python3 -m unittest, pytest or a .py/.sh check script. Keep test counts visible. Chain checks with && on one line. Installed .deps is already present. On success reply with a short summary and stop editing.',
+    'Test in a clean copy with .deps. Use python3 -m unittest, pytest or a .py/.sh check. Chain with && on one line. Returns changed paths.',
     { command: 'Test command with a meaningful exit status.' }
   )
 ]

@@ -46,7 +46,10 @@ export function createRepositoryJob(
       new Map(config.skills.map((skill) => [skill.id, skill])),
       repositoryInstructions
     )
-    let messages = draftMessages(system, config.prompt + taskContext(project.files))
+    let messages = draftMessages(
+      system,
+      config.prompt + (await taskContext(project, config.prompt))
+    )
     let step = drafts[0]
     async function deliver(answer: string | undefined, reason: string) {
       const verified = await actions.ready()
@@ -62,11 +65,18 @@ export function createRepositoryJob(
       state.status = 'completed'
       state.planned = state.attempted
     }
+    let lastInput = 0
     let premature = 0
     let malformed = 0
     let truncated = false
     while (!scheduler.stopped && !scheduler.ledgerFailed) {
-      const compacted = compactContext(messages, actions.checkpoint(), truncated, project.root)
+      const compacted = compactContext(
+        messages,
+        actions.checkpoint(),
+        truncated,
+        project.root,
+        lastInput
+      )
       if (compacted.removed) {
         messages = compacted.messages
         actions.resetReferences()
@@ -132,6 +142,7 @@ export function createRepositoryJob(
           return safeOutput(text, project.root) || tool.title
         }
       }))
+      lastInput = step.usage?.input ?? 0
       if (scheduler.ledgerFailed) {
         break
       }
